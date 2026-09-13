@@ -3,6 +3,8 @@ import copy
 import io
 import json
 import os
+import re
+from html.parser import HTMLParser
 from pathlib import Path
 import random
 import tempfile
@@ -19,6 +21,16 @@ from handwrite import HandWriter, validate_config
 from template_editor import editor, parse_template, _login_attempts, MAX_REQUEST
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class PageMarkup(HTMLParser):
+    def __init__(self, html):
+        super().__init__()
+        self.elements = []
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        self.elements.append((tag, dict(attrs)))
 
 
 def sample():
@@ -44,6 +56,9 @@ class TemplateEditorTests(unittest.TestCase):
         self.app = Flask(__name__, template_folder=str(ROOT / "templates"))
         self.app.config.update(TESTING=True, SECRET_KEY="test-secret", TEMPLATE_PROJECT_DIR=str(self.root))
         self.app.register_blueprint(editor)
+        # 展示层复用全站导航/页脚，为独立 Blueprint 测试提供链接端点。
+        self.app.add_url_rule("/", endpoint="index", view_func=lambda: "home")
+        self.app.add_url_rule("/info/<page>", endpoint="public_page", view_func=lambda page: page)
         self.client = self.app.test_client()
         self.data = sample()
 
@@ -69,6 +84,54 @@ class TemplateEditorTests(unittest.TestCase):
             with patch.dict(os.environ, {"TEMPLATE_ADMIN_PASSWORD": password}):
                 self.assertEqual(self.client.get("/admin/templates/").status_code, 404)
                 self.assertEqual(self.client.post("/admin/templates/save").status_code, 404)
+
+    def test_admin_pages_reuse_site_theme_and_footer(self):
+        for authorized in (False, True):
+            if authorized:
+                self.login()
+            response = self.client.get("/admin/templates/")
+            self.assertEqual(response.status_code, 200)
+            page = PageMarkup(response.data.decode())
+            styles = [attrs["href"] for tag, attrs in page.elements if tag == "link" and attrs.get("rel") == "stylesheet"]
+            self.assertEqual(len(styles), 2)
+            self.assertIn("/static/css/index.css?v=", styles[0])
+            self.assertIn("/static/css/template_editor.css?v=", styles[1])
+            self.assertTrue(any(tag == "footer" and attrs.get("class") == "site-footer" for tag, attrs in page.elements))
+            self.assertTrue(any(attrs.get("class") == "brand-mark" for _, attrs in page.elements))
+            body = next(attrs for tag, attrs in page.elements if tag == "body")
+            self.assertIn("template-admin", body["class"])
+            self.assertIn("data-csrf", body)
+            self.assertIn("admin-editor" if authorized else "admin-login", body["class"])
+            ids = [attrs["id"] for _, attrs in page.elements if "id" in attrs]
+            self.assertEqual(len(ids), len(set(ids)))
+            self.assertIn("status", ids)
+            self.assertIn("canvas" if authorized else "loginForm", ids)
+            self.assertNotIn("loginForm" if authorized else "canvas", ids)
+
+    def test_presentation_preserves_script_targets_and_form_values(self):
+        ids = set()
+        for authorized in (False, True):
+            if authorized:
+                self.login()
+            page = PageMarkup(self.client.get("/admin/templates/").data.decode())
+            ids.update(attrs["id"] for _, attrs in page.elements if "id" in attrs)
+            if not authorized:
+                password = next(attrs for _, attrs in page.elements if attrs.get("id") == "password")
+                self.assertEqual(password["type"], "password")
+                self.assertEqual(password["autocomplete"], "current-password")
+                self.assertIn("required", password)
+            else:
+                by_id = {attrs["id"]: attrs for _, attrs in page.elements if "id" in attrs}
+                for key, value in {"fontSize": "50", "lineSpacing": "71", "rows": "10", "bottomGap": "2"}.items():
+                    self.assertEqual(by_id[key]["value"], value)
+                self.assertEqual(by_id["imageFile"]["accept"], "image/png,image/jpeg")
+                self.assertEqual(by_id["viewport"]["tabindex"], "0")
+                self.assertEqual(by_id["status"]["role"], "status")
+                scripts = [attrs["src"] for tag, attrs in page.elements if tag == "script"]
+                self.assertIn("template_grid.js", scripts[0])
+                self.assertIn("template_editor.js", scripts[1])
+        referenced = set(re.findall(r"\$\('([^']+)'\)", (ROOT / "static/js/template_editor.js").read_text()))
+        self.assertFalse(referenced - ids, f"缺失脚本所需的元素: {referenced - ids}")
 
     def test_login_csrf_and_private_headers(self):
         page = self.client.get("/admin/templates/")

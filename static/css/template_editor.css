@@ -1,1 +1,463 @@
-*{box-sizing:border-box}body{margin:0;background:#f3f5f8;color:#243348;font:14px/1.6 system-ui,sans-serif}header{display:flex;align-items:center;gap:20px;padding:12px 24px;background:#fff;border-bottom:1px solid #ddd}h1{font-size:20px;margin:0 auto 0 0}h2{font-size:16px;margin:0 0 12px}a{color:#175dae}button,.file-label{font:inherit;cursor:pointer;border:1px solid #bcc9d8;border-radius:6px;background:#fff;padding:6px 11px;color:#243348}button:hover{background:#e9f2ff}button:disabled{opacity:.5;cursor:wait}input,select{display:block;width:100%;padding:7px;border:1px solid #b6c2d0;border-radius:5px;font:inherit;background:white}label{display:block;margin-bottom:9px}#status{margin:0;padding:8px 24px;min-height:38px;color:#175dae;white-space:pre-wrap}#status.error{color:#b52323}main{display:grid;grid-template-columns:340px 1fr;gap:16px;padding:0 16px 16px}aside{height:calc(100vh - 115px);overflow:auto}section{padding:16px;margin-bottom:12px;border-radius:8px;background:#fff}.hint{font-size:12px;color:#596979}.actions{display:flex;flex-wrap:wrap;gap:6px}.numbers{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}.workspace{min-width:0}.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px;background:#fff}.toolbar span:last-child{font-size:12px;color:#596979}#viewport{position:relative;height:calc(100vh - 175px);min-height:400px;overflow:auto;background:#d7dee7;touch-action:none;overscroll-behavior:contain;outline-offset:-3px}#canvas{display:none;vertical-align:top;background:white;user-select:none;touch-action:none}#empty{text-align:center;padding:50px 15px}#overlays rect{vector-effect:non-scaling-stroke}#overlays .box{fill:#ff97191a;stroke:#dd7b00;stroke-width:1.5;cursor:move}#overlays .body{fill:#0085dd0a;stroke:#087fcc}#overlays .selected{stroke-width:3}#overlays .handle{fill:white;stroke:#165ea8;stroke-width:2}#overlays line{pointer-events:none;stroke:#1689c3;stroke-dasharray:5 5;stroke-width:1;vector-effect:non-scaling-stroke}#overlays line.grid-line{stroke:#1689c3;stroke-dasharray:none}#overlays line.baseline{stroke:#258240;stroke-dasharray:6 4}#layoutHint.invalid{color:#b52323}#overlays text{pointer-events:none;fill:#134a77;paint-order:stroke;stroke:white;stroke-width:3px;stroke-linejoin:round}.login{max-width:400px;margin:60px auto;background:#fff;padding:25px;border-radius:10px}.file-label input{max-width:240px;font-size:12px}dialog{width:min(95vw,1100px);max-height:94vh;overflow:auto;border:0;border-radius:10px;padding:18px}dialog::backdrop{background:#0009}.dialog-head{display:flex;justify-content:space-between;gap:10px}#previewImage{display:block;max-width:100%;height:auto;margin:auto}@media(max-width:800px){main{grid-template-columns:1fr}aside{height:auto}.workspace{grid-row:1}#viewport{height:55vh;min-height:300px}header{padding:10px;flex-wrap:wrap}.toolbar span:last-child{display:none}}
+/* 管理员展示层：复用 index.css 的设计变量、字体、表单及品牌组件。
+   所有局部布局均限定在 .template-admin 内，不改变公开页面或标注坐标。 */
+.template-admin {
+  --admin-work-height: max(540px, calc(100vh - 230px));
+  font-size: 14px;
+}
+
+.template-admin .admin-shell {
+  width: min(1600px, calc(100% - 48px));
+}
+
+.template-admin .admin-header {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 24px;
+  padding-bottom: 22px;
+}
+
+.template-admin .admin-header h1 {
+  font-size: clamp(26px, 2.5vw, 36px);
+}
+
+.template-admin .admin-nav,
+.template-admin .actions,
+.template-admin .admin-zoom-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.template-admin .admin-nav { gap: 12px 20px; }
+.template-admin .admin-link {
+  color: var(--accent-dark);
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.template-admin .admin-link:hover { color: var(--warm); }
+
+.template-admin .admin-btn {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 12px;
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.template-admin .admin-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.template-admin .admin-btn-tinted {
+  color: var(--accent-dark);
+  border-color: rgba(36, 97, 122, 0.22);
+  background: var(--accent-soft);
+}
+.template-admin .admin-btn-quiet { background: transparent; }
+.template-admin .admin-btn-danger { color: var(--danger); }
+.template-admin .admin-btn-danger:hover {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+.template-admin button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+  box-shadow: none;
+}
+
+.template-admin .admin-status {
+  margin: 0 0 18px;
+  padding: 12px 16px;
+  color: var(--accent-dark);
+  border: 1px solid rgba(36, 97, 122, 0.2);
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.template-admin .admin-status:empty { display: none; }
+.template-admin .admin-status.error {
+  color: var(--danger);
+  border-color: rgba(169, 70, 63, 0.25);
+  background: var(--danger-soft);
+}
+
+.template-admin .admin-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: rgba(255, 253, 248, 0.96);
+  box-shadow: var(--shadow-card);
+}
+.template-admin .admin-card h2,
+.template-admin .dialog-head h2 {
+  margin: 0;
+  color: var(--ink-strong);
+  font-family: "Noto Serif SC", "Songti SC", "STSong", serif;
+  font-size: 21px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.template-admin label {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+  margin-bottom: 13px;
+  color: #53636b;
+  font-size: 12px;
+  font-weight: 650;
+}
+.template-admin input,
+.template-admin select {
+  font-size: 13px;
+  font-weight: 400;
+}
+.template-admin input[type="number"] { font-variant-numeric: tabular-nums; }
+.template-admin input:disabled,
+.template-admin select:disabled {
+  color: var(--ink-muted);
+  background: var(--paper-muted);
+  cursor: not-allowed;
+  opacity: 0.8;
+}
+.template-admin input[type="file"] {
+  padding: 6px;
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+.template-admin input[type="file"]::file-selector-button {
+  margin-right: 8px;
+  padding: 6px 9px;
+  color: var(--accent-dark);
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.template-admin .hint {
+  margin: 12px 0 0;
+  color: var(--ink-muted);
+  font-size: 12px;
+  line-height: 1.8;
+  font-weight: 400;
+}
+.template-admin #layoutHint.invalid { color: var(--danger); }
+
+/* 登录页保持轻量：统一品牌、纸色卡片与主要操作样式。 */
+.template-admin.admin-login .admin-shell { max-width: 1160px; }
+.template-admin .admin-login-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 420px);
+  align-items: center;
+  gap: clamp(30px, 6vw, 84px);
+  min-height: min(65vh, 640px);
+  padding: 36px 8px 48px;
+}
+.template-admin .admin-welcome h2 {
+  margin: 16px 0 22px;
+  color: var(--ink-strong);
+  font-family: "Noto Serif SC", "Songti SC", "STSong", serif;
+  font-size: clamp(28px, 3.2vw, 43px);
+  font-weight: 650;
+  line-height: 1.45;
+  letter-spacing: 0.02em;
+}
+.template-admin .admin-lead {
+  max-width: 460px;
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 15px;
+  line-height: 1.9;
+}
+.template-admin .admin-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  margin: 28px 0;
+  padding: 0;
+  list-style: none;
+}
+.template-admin .admin-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.template-admin .admin-steps span,
+.template-admin .admin-section-title > span {
+  display: grid;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  color: var(--warm);
+  border: 1px solid rgba(182, 106, 72, 0.18);
+  border-radius: var(--radius-sm);
+  background: var(--warm-soft);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+.template-admin .admin-access-note {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+.template-admin .login { padding: 32px; }
+.template-admin .admin-card-heading { margin-bottom: 26px; }
+.template-admin .admin-card-heading h2 { margin-top: 8px; font-size: 26px; }
+.template-admin .admin-card-heading > p:last-child {
+  margin: 10px 0 0;
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+.template-admin .login .admin-field { margin-bottom: 22px; }
+.template-admin .login input { min-height: 48px; }
+.template-admin .admin-login-help {
+  margin: 18px 0 0;
+  padding-top: 16px;
+  color: var(--ink-muted);
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+/* 编辑器保留高密度参数栏和足够大的画布，不套用生成页双卡片网格。 */
+.template-admin .admin-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 6px 16px;
+}
+.template-admin .admin-intro > p { margin: 0; color: var(--ink-muted); font-size: 13px; }
+.template-admin .admin-badge {
+  padding: 4px 10px;
+  color: var(--warm);
+  border: 1px solid rgba(182, 106, 72, 0.18);
+  border-radius: 999px;
+  background: var(--warm-soft);
+  font-size: 11px;
+  font-weight: 650;
+}
+.template-admin .admin-workspace {
+  display: grid;
+  grid-template-columns: minmax(310px, 350px) minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+.template-admin .admin-controls {
+  height: var(--admin-work-height);
+  padding: 0 6px 4px 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(36, 97, 122, 0.3) transparent;
+}
+.template-admin .admin-controls > .admin-card {
+  margin-bottom: 14px;
+  padding: 20px;
+  border-radius: var(--radius-lg);
+  box-shadow: 0 4px 16px rgba(73, 60, 42, 0.04);
+}
+.template-admin .admin-controls .admin-section-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 18px;
+  font-size: 19px;
+}
+.template-admin .admin-image-info {
+  margin: 0 0 12px;
+  padding: 7px 10px;
+  color: var(--accent-dark);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.template-admin .numbers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0 10px;
+  margin-top: 12px;
+}
+.template-admin .admin-save-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.template-admin .admin-save-actions .primary-btn { grid-column: 1 / -1; }
+.template-admin .admin-draft-actions {
+  align-items: stretch;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.template-admin .file-label { width: 100%; margin: 6px 0 0; }
+
+.template-admin .admin-canvas-panel {
+  display: flex;
+  height: var(--admin-work-height);
+  min-width: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+.template-admin .admin-canvas-heading {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 20px 22px 16px;
+}
+.template-admin .admin-canvas-heading h2 { margin-top: 5px; }
+.template-admin .admin-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; color: var(--ink-muted); }
+.template-admin .admin-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.template-admin .admin-legend span::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--accent); }
+.template-admin .admin-legend .legend-meta::before { background: var(--warm); }
+.template-admin .admin-legend .legend-baseline::before { background: var(--success); }
+.template-admin .toolbar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 16px;
+  border-block: 1px solid var(--line);
+  background: var(--paper-soft);
+}
+.template-admin .admin-zoom-controls { gap: 5px; }
+.template-admin #zoomIn,
+.template-admin #zoomOut { min-width: 38px; padding-inline: 8px; font-size: 18px; }
+.template-admin #zoomValue { min-width: 52px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+.template-admin .admin-toolbar-tip { color: var(--ink-muted); font-size: 11px; }
+.template-admin #viewport {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 260px;
+  overflow: auto;
+  background: var(--canvas-deep);
+  background-image: radial-gradient(rgba(53, 69, 75, 0.13) 0.7px, transparent 0.7px);
+  background-size: 14px 14px;
+  touch-action: none;
+  overscroll-behavior: contain;
+  outline-offset: -3px;
+  scrollbar-color: rgba(36, 97, 122, 0.3) transparent;
+}
+.template-admin #viewport:focus-visible { outline: 3px solid rgba(36, 97, 122, 0.4); }
+.template-admin #canvas {
+  display: none;
+  vertical-align: top;
+  background: white;
+  user-select: none;
+  touch-action: none;
+}
+.template-admin #empty {
+  max-width: 330px;
+  margin: 0 auto;
+  padding: clamp(65px, 12vh, 140px) 20px 50px;
+  color: var(--ink-muted);
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.9;
+}
+.template-admin #empty::before {
+  content: "纸张预览";
+  display: block;
+  margin-bottom: 12px;
+  color: var(--ink-strong);
+  font-family: "Noto Serif SC", "Songti SC", "STSong", serif;
+  font-size: 24px;
+}
+.template-admin .admin-canvas-note {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 9px 16px;
+  color: var(--ink-muted);
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  text-align: center;
+}
+
+/* SVG 的尺寸、viewBox 和坐标仍完全由现有脚本控制。 */
+.template-admin #overlays rect { vector-effect: non-scaling-stroke; }
+.template-admin #overlays .box { fill: rgba(182, 106, 72, 0.08); stroke: var(--warm); stroke-width: 1.5; cursor: move; }
+.template-admin #overlays .body { fill: rgba(36, 97, 122, 0.04); stroke: var(--accent); }
+.template-admin #overlays .selected { stroke-width: 3; }
+.template-admin #overlays .handle { fill: var(--paper); stroke: var(--accent-dark); stroke-width: 2; }
+.template-admin #overlays line { pointer-events: none; stroke: var(--accent); stroke-dasharray: 5 5; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.template-admin #overlays line.grid-line { stroke-dasharray: none; }
+.template-admin #overlays line.baseline { stroke: var(--success); stroke-dasharray: 6 4; }
+.template-admin #overlays text { pointer-events: none; fill: var(--accent-dark); paint-order: stroke; stroke: white; stroke-width: 3px; stroke-linejoin: round; }
+
+.template-admin #previewDialog {
+  width: min(95vw, 1100px);
+  max-width: calc(100% - 24px);
+  max-height: 94vh;
+  padding: 24px;
+  overflow: auto;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--paper);
+  box-shadow: var(--shadow-raised);
+}
+.template-admin #previewDialog::backdrop { background: rgba(16, 37, 53, 0.65); }
+.template-admin .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.template-admin .dialog-head h2 { margin-top: 5px; }
+.template-admin #previewImage { display: block; max-width: 100%; height: auto; margin: 18px auto 0; }
+.template-admin .site-footer { margin-top: 24px; }
+
+@supports (height: 100dvh) {
+  .template-admin { --admin-work-height: max(540px, calc(100dvh - 230px)); }
+}
+
+@media (max-width: 1050px) {
+  .template-admin .admin-workspace { grid-template-columns: 310px minmax(0, 1fr); gap: 14px; }
+  .template-admin .admin-canvas-heading { padding-inline: 16px; }
+  .template-admin .admin-login-layout { gap: 32px; grid-template-columns: minmax(0, 1fr) minmax(310px, 380px); }
+}
+
+@media (max-width: 800px) {
+  .template-admin .admin-shell { width: calc(100% - 28px); padding-top: 20px; }
+  .template-admin .admin-header { grid-template-columns: 1fr; gap: 18px; padding-inline: 0; }
+  .template-admin .admin-nav { justify-content: flex-start; }
+  .template-admin .admin-login-layout { grid-template-columns: 1fr; min-height: 0; gap: 26px; padding: 22px 0 16px; }
+  .template-admin .admin-welcome h2 { margin-block: 12px 16px; }
+  .template-admin .admin-lead { max-width: none; }
+  .template-admin .admin-steps { margin-block: 20px; }
+  .template-admin .login { width: 100%; max-width: 520px; margin: 0 auto; }
+  .template-admin .admin-workspace { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .template-admin .admin-canvas-panel { grid-row: 1; height: clamp(440px, 65vh, 660px); }
+  .template-admin .admin-controls { height: auto; overflow: visible; padding: 0; }
+  .template-admin .admin-controls > .admin-card { padding: 20px; }
+  .template-admin .admin-intro { margin-inline: 0; }
+}
+
+@media (max-width: 410px) {
+  .template-admin .admin-shell { width: calc(100% - 20px); }
+  .template-admin .admin-nav { gap: 10px 14px; }
+  .template-admin .admin-nav .admin-link { font-size: 12px; }
+  .template-admin .admin-header h1 { font-size: 25px; }
+  .template-admin .login { padding: 24px 20px; }
+  .template-admin .admin-controls > .admin-card { padding: 18px 16px; }
+  .template-admin .admin-canvas-heading { padding: 16px; }
+  .template-admin .admin-canvas-panel { height: 490px; }
+  .template-admin #previewDialog { padding: 18px 14px; }
+}
