@@ -1,11 +1,7 @@
-# 纸张预设注册表
-# - key: 纸张类型 ID（建议英文）
-# - front/back: 该纸张对应的背景图与排版坐标
-
 default:
-  display_name: "默认会议记录本"
+  display_name: 默认会议记录本
   front:
-    bg_file: "./papers/default/front.jpg"
+    bg_file: ./papers/default/front.jpg
     start_y: 567
     line_spacing: 71
     font_size: 50
@@ -13,29 +9,64 @@ default:
     right_margin: 130
     bottom_margin: 150
     meta_position:
-      year:          {x: 818, y: 133, width: 140, height: 80}
-      month:         {x: 923, y: 138, width: 80,  height: 80}
-      day:           {x: 980, y: 138, width: 80,  height: 80}
-      venue:         {x: 577, y: 235, width: 220, height: 80}
-      meeting_title: {x: 303, y: 345, width: 700, height: 120}
-      recorder:      {x: 888, y: 350, width: 200, height: 80}
-      chairperson:   {x: 900, y: 273, width: 200, height: 80}
-      attendees:     {x: 309, y: 450, width: 800, height: 150}
+      year:
+        x: 818
+        y: 133
+        width: 140
+        height: 80
+      month:
+        x: 923
+        y: 138
+        width: 80
+        height: 80
+      day:
+        x: 980
+        y: 138
+        width: 80
+        height: 80
+      venue:
+        x: 577
+        y: 235
+        width: 220
+        height: 80
+      meeting_title:
+        x: 303
+        y: 345
+        width: 700
+        height: 120
+      recorder:
+        x: 888
+        y: 350
+        width: 200
+        height: 80
+      chairperson:
+        x: 900
+        y: 273
+        width: 200
+        height: 80
+      attendees:
+        x: 309
+        y: 450
+        width: 800
+        height: 150
   back:
-    bg_file: "./papers/default/back.jpg"
+    bg_file: ./papers/default/back.jpg
     start_y: 215
     line_spacing: 71
     font_size: 50
     left_margin: 130
     right_margin: 150
     bottom_margin: 150
-
 single_sided_18lines:
-  display_name: "单面18行纸"
+  display_name: 单面18行纸
   front:
     meta_position:
-      placeholder: {x: 0, y: 0, width: 1, height: 1}
-    bg_file: "./papers/single_sided_18lines/front.jpg"
+      placeholder:
+        x: 0
+        y: 0
+        width: 1
+        height: 1
+    bg_file: ./papers/single_sided_18lines/front.jpg
     start_y: 625
     line_spacing: 193
     font_size: 110
@@ -43,10 +74,107 @@ single_sided_18lines:
     right_margin: 402
     bottom_margin: 428
   back:
-    bg_file: "./papers/single_sided_18lines/front.jpg"
+    bg_file: ./papers/single_sided_18lines/front.jpg
     start_y: 625
     line_spacing: 193
     font_size: 110
     left_margin: 255
     right_margin: 402
     bottom_margin: 428
+kaochatanhujilu:
+  display_name: 考察谈话记录
+  fields:
+  - id: chairperson
+    label: 考察单位
+    type: text
+    required: true
+    max_length: 256
+    placeholder: 某某镇党委
+  - id: recorder
+    label: 记录人
+    type: text
+    required: false
+    max_length: 256
+    placeholder: ''
+  - id: year
+    label: 年
+    type: text
+    required: false
+    max_length: 256
+    placeholder: ''
+  - id: month
+    label: 月
+    type: text
+    required: false
+    max_length: 256
+    placeholder: ''
+  - id: day
+    label: 日
+    type: text
+    required: false
+    max_length: 256
+    placeholder: ''
+  front:
+    bg_file: ./papers/kaochatanhujilu/revisions/ec7fee70f52946075f38915915ceba04/front.png
+    coordinate_mode: visual
+    start_y: 852
+    line_spacing: 112.11764705882354
+    font_size: 95
+    left_margin: 317
+    right_margin: 285
+    bottom_margin: 610
+    meta_position:
+      chairperson:
+        x: 1657
+        y: 546
+        width: 398
+        height: 81
+      recorder:
+        x: 1339
+        y: 658
+        width: 373
+        height: 81
+      year:
+        x: 582
+        y: 560
+        width: 123
+        height: 65
+      month:
+        x: 792
+        y: 560
+        width: 67
+        height: 70
+      day:
+        x: 974
+        y: 558
+        width: 60
+        height: 72
+    body_grid:
+      region:
+        x: 317
+        y: 852
+        width: 1779
+        height: 1906
+      rows: 17
+      alignment: bottom
+      bottom_gap: 2
+  back:
+    bg_file: ./papers/kaochatanhujilu/revisions/ec7fee70f52946075f38915915ceba04/back.png
+    coordinate_mode: visual
+    start_y: 523
+    line_spacing: 111.65
+    font_size: 95
+    left_margin: 321
+    right_margin: 297
+    bottom_margin: 612
+    meta_position: {}
+    body_grid:
+      region:
+        x: 321
+        y: 523
+        width: 1763
+        height: 2233
+      rows: 20
+      alignment: bottom
+      bottom_gap: 0
+  editor_file: papers/kaochatanhujilu/revisions/ec7fee70f52946075f38915915ceba04/editor.json

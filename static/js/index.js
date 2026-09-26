@@ -206,6 +206,28 @@
       draft.meeting_date = `${year}-${month}-${day}`;
     }
 
+    // 旧草稿的固定字段迁移到其所选模板，其他模板独立保留。
+    const paper = draft.paper_type || (getSelectedPaperInput() || {}).value;
+    if (draft.meeting_date) {
+      const scopedDate = `meta:${paper}:meeting_date`;
+      if (!(scopedDate in draft)) draft[scopedDate] = draft.meeting_date;
+      const parts = draft.meeting_date.split('-');
+      ['year', 'month', 'day'].forEach((key, i) => { if (!draft[key]) draft[key] = parts[i] || ''; });
+    }
+    ['year', 'month', 'day', 'venue', 'meeting_title', 'chairperson', 'recorder', 'attendees'].forEach(key => {
+      const name = `meta:${paper}:${key}`;
+      if (!(name in draft) && typeof draft[key] === 'string') draft[name] = draft[key];
+    });
+    // 兼容曾以三个文本框填写的新模板草稿，合并为统一日期控件。
+    generateForm.querySelectorAll('input[type="date"][name]').forEach(field => {
+      if (!field.name.startsWith('meta:') || !field.name.endsWith(':meeting_date') || field.name in draft) return;
+      const prefix = field.name.slice(0, -'meeting_date'.length);
+      const parts = ['year', 'month', 'day'].map(key => draft[prefix + key]);
+      if (parts.every(value => typeof value === 'string')) {
+        draft[field.name] = parts.every(value => value.trim())
+          ? parts.map((value, i) => value.trim().padStart(i === 0 ? 4 : 2, '0')).join('-') : '';
+      }
+    });
     Object.entries(draft).forEach(([name, value]) => {
       if (typeof value !== "string") {
         return;
@@ -645,8 +667,17 @@
     }
   }
 
+  function syncTemplateFields() {
+    const selected = getSelectedPaperInput();
+    document.querySelectorAll('[data-template-fields]').forEach(group => {
+      group.hidden = !selected || group.dataset.templateFields !== selected.value;
+      group.querySelectorAll('input, textarea').forEach(field => { field.disabled = group.hidden; });
+    });
+  }
+
   if (generateForm) {
     restoreDraft();
+    syncTemplateFields();
 
     generateForm.addEventListener("input", () => {
       persistDraft();
@@ -657,7 +688,7 @@
 
     generateForm.addEventListener("submit", async (event) => {
       event.preventDefault();
-      if (isSubmitting || !validateForm()) {
+      if (isSubmitting || !validateForm() || !generateForm.reportValidity()) {
         return;
       }
 
@@ -710,7 +741,7 @@
   }
 
   paperTemplateInputs.forEach((input) => {
-    input.addEventListener("change", renderPaperPreview);
+    input.addEventListener("change", () => { syncTemplateFields(); renderPaperPreview(); });
   });
 
   if (contentInput) {

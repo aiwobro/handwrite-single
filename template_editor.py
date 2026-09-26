@@ -24,7 +24,9 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from handwrite import HandWriter, DEFAULT_PAPER_PRESETS, validate_body_grid
 
 editor = Blueprint("template_editor", __name__, url_prefix="/admin/templates")
-FIELDS = {"year", "month", "day", "venue", "meeting_title", "chairperson", "recorder", "attendees"}
+from template_fields import COMMON_FIELDS, validate_fields
+from paper_size import normalize_paper_size
+FIELDS = set(COMMON_FIELDS)
 MAX_PIXELS = 24_000_000
 MAX_REQUEST = 24 * 1024 * 1024
 _login_attempts = {}
@@ -157,7 +159,11 @@ def parse_template(data):
     raw_sides = data.get("sides")
     if not isinstance(raw_sides, dict) or "front" not in raw_sides or set(raw_sides) - {"front", "back"}:
         raise ValueError("请上传正面图片。")
-    preset = {"display_name": title.strip()}
+    preset = {"display_name": title.strip(), "paper_size": normalize_paper_size(data.get('paper_size'))}
+    definitions = validate_fields(data["fields"]) if "fields" in data else None
+    allowed = {field["id"] for field in definitions} if definitions is not None else FIELDS
+    if definitions is not None:
+        preset["fields"] = definitions
     assets = {}
     for side, raw in raw_sides.items():
         if not isinstance(raw, dict):
@@ -177,8 +183,10 @@ def parse_template(data):
         else:
             spacing = _integer(raw.get("line_spacing"), "行距", size, h)
         meta = raw.get("meta", {})
-        if not isinstance(meta, dict) or set(meta) - FIELDS:
+        if not isinstance(meta, dict) or set(meta) - allowed:
             raise ValueError("字段名称无效。")
+        if side == "front" and definitions is not None and set(meta) != allowed:
+            raise ValueError("请为每个字段标注填写区域，或移除不需要的字段。")
         if side == "back" and meta:
             raise ValueError("当前渲染器仅在首页填写元数据，请在正面标注字段。")
         boxes = {key: _box(box, w, h, key) for key, box in meta.items()}
@@ -234,8 +242,11 @@ def preview():
         layout["bg_file"] = str(Path(tmp) / Path(layout["bg_file"]).name)
         writer = HandWriter([str(root / "fonts/font0.ttf")], layout, layout, rng=random.Random(42))
         if side == "front":
-            writer.write_meta(dict(year="2026", month="12", day="28", venue="第一会议室", meeting_title="项目进度总结会议",
-                                   chairperson="张三", recorder="李四", attendees="王五、赵六、张三、李四"))
+            samples = dict(year="2026", month="12", day="28", venue="第一会议室", meeting_title="项目进度总结会议",
+                           chairperson="张三", recorder="李四", attendees="王五、赵六、张三、李四")
+            for field in preset.get("fields", []):
+                samples[field["id"]] = samples.get(field["id"], field["placeholder"] or field["label"] + "试写")[:field["max_length"]]
+            writer.write_meta(samples)
         # 与正式生成共用换行、字距、标点和字形绘制逻辑，只禁止自动翻页。
         row_count = (writer.body_grid["rows"] if writer.body_grid else
                      max(1, (writer.bottom_limit - layout["start_y"]) // layout["line_spacing"] + 1))
@@ -303,3 +314,137 @@ def save():
         os.chmod(temp_path, registry_path.stat().st_mode & 0o777 if registry_path.exists() else 0o644)
         os.replace(temp_path, registry_path)
     return jsonify(ok=True, message=f"模板 {template_id} 已保存，刷新首页即可使用。")
+
+
+def _registry(root):
+    path = root / 'paper_presets.yaml'
+    raw = path.read_text('utf-8') if path.exists() else '{}'
+    registry = yaml.safe_load(raw) or {}
+    if not isinstance(registry, dict):
+        raise ValueError('模板注册表无效。')
+    entries = registry.get('paper_presets', registry)
+    if not isinstance(entries, dict):
+        raise ValueError('模板注册表无效。')
+    return raw, registry, entries
+
+
+def _draft_path(root, template_id, preset):
+    if not re.fullmatch(r'[a-z][a-z0-9_-]{0,47}', template_id):
+        raise ValueError('模板 ID 无效。')
+    base = (root / 'papers' / template_id).resolve()
+    if not base.is_relative_to((root / 'papers').resolve()):
+        raise ValueError('模板目录无效。')
+    path = (root / preset.get('editor_file', f'papers/{template_id}/editor.json')).resolve()
+    if not path.is_relative_to(base) or path.name != 'editor.json':
+        raise ValueError('模板草稿路径无效。')
+    return path
+
+
+def _revision(preset, draft):
+    return hashlib.sha256((json.dumps(preset, sort_keys=True, ensure_ascii=False) + '\n' + draft).encode()).hexdigest()
+
+
+@editor.post('/list')
+def list_templates():
+    root = Path(current_app.config['TEMPLATE_PROJECT_DIR'])
+    try:
+        _, _, entries = _registry(root)
+        items = []
+        for key, preset in entries.items():
+            if not isinstance(key, str) or not isinstance(preset, dict):
+                continue
+            try:
+                editable = _draft_path(root, key, preset).is_file()
+            except (ValueError, TypeError):
+                editable = False
+            items.append(dict(id=key, label=preset.get('display_name', key), editable=editable))
+        return jsonify(templates=items)
+    except ValueError as exc:
+        abort(400, description=str(exc))
+
+
+@editor.post('/load')
+def load_template():
+    root = Path(current_app.config['TEMPLATE_PROJECT_DIR'])
+    data = request.get_json(silent=True)
+    template_id = data.get('id') if isinstance(data, dict) else None
+    if not isinstance(template_id, str):
+        abort(400, description='请选择模板。')
+    try:
+        _, _, entries = _registry(root)
+        preset = entries.get(template_id)
+        if not isinstance(preset, dict):
+            abort(404)
+        path = _draft_path(root, template_id, preset)
+        if not path.is_file():
+            abort(400, description='此模板没有 editor.json，暂不支持直接编辑。')
+        raw = path.read_text('utf-8')
+        draft = json.loads(raw)
+        if parse_template(draft)[0] != template_id:
+            raise ValueError('草稿 ID 与模板不一致。')
+        return jsonify(draft=draft, revision=_revision(preset, raw))
+    except ValueError as exc:
+        abort(400, description=str(exc))
+
+
+@editor.post('/update')
+def update_template():
+    template_id, preset, assets = _payload()
+    data = request.get_json()
+    revision = data.get('revision')
+    if not isinstance(revision, str):
+        abort(400, description='请先从模板列表加载最新版本。')
+    root = Path(current_app.config['TEMPLATE_PROJECT_DIR'])
+    registry_path = root / 'paper_presets.yaml'
+    try:
+        with (root / '.template_editor.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            original, registry, entries = _registry(root)
+            old = entries.get(template_id)
+            if not isinstance(old, dict):
+                abort(404)
+            path = _draft_path(root, template_id, old)
+            if not path.is_file():
+                abort(400, description='此模板没有 editor.json，暂不支持直接编辑。')
+            old_draft = path.read_text('utf-8')
+            if not hmac.compare_digest(revision, _revision(old, old_draft)):
+                return jsonify(error='模板已被其他页面修改，请下载当前草稿后重新加载；未覆盖任何内容。'), 409
+            # 备份位于项目私有目录，不通过纸张图片接口公开。
+            version = secrets.token_hex(16)
+            backup_dir = root / '.template_backups' / template_id
+            backup_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+            backup = backup_dir / (version + '.zip')
+            with ZipFile(backup, 'x', ZIP_DEFLATED) as archive:
+                archive.writestr('paper_presets.yaml', original)
+                archive.writestr('editor.json', old_draft)
+                archive.writestr('template.yaml', yaml.safe_dump({template_id: old}, allow_unicode=True))
+                for side in ('front', 'back'):
+                    image = (root / old[side]['bg_file']).resolve()
+                    if not image.is_relative_to((root / 'papers').resolve()):
+                        raise ValueError('原模板图片路径无效。')
+                    archive.write(image, 'images/' + side + image.suffix)
+            # 新资源写入独立版本目录；最后原子切换注册表，失败不破坏旧版本。
+            relative = Path('papers') / template_id / 'revisions' / version
+            target = root / relative
+            target.mkdir(parents=True)
+            for filename, binary in assets.items():
+                (target / filename).write_bytes(binary)
+            for side in ('front', 'back'):
+                preset[side]['bg_file'] = './' + (relative / Path(preset[side]['bg_file']).name).as_posix()
+            draft = {key: value for key, value in data.items() if key != 'revision'}
+            draft_text = json.dumps(draft, ensure_ascii=False)
+            (target / 'editor.json').write_text(draft_text, 'utf-8')
+            preset['editor_file'] = (relative / 'editor.json').as_posix()
+            entries[template_id] = preset
+            candidate = yaml.safe_dump(registry, allow_unicode=True, sort_keys=False)
+            with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=root, prefix='.paper-presets-', delete=False) as temp:
+                temp.write(candidate)
+                temp.flush()
+                os.fsync(temp.fileno())
+                temp_path = temp.name
+            os.chmod(temp_path, registry_path.stat().st_mode & 0o777)
+            os.replace(temp_path, registry_path)
+        return jsonify(ok=True, revision=_revision(preset, draft_text),
+                       message=f'模板 {template_id} 已更新；原版本已自动备份，刷新首页即可使用。')
+    except ValueError as exc:
+        abort(400, description=str(exc))

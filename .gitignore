@@ -6,6 +6,7 @@ config.yaml
 .flask_secret_key
 .template_editor.lock
 .paper-presets-*
+.template_backups/
 
 # Python
 __pycache__/

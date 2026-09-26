@@ -30,7 +30,7 @@ class PublicPagesTests(unittest.TestCase):
 
     def test_policy_discloses_current_limitations(self):
         text = self.client.get("/info/privacy").get_data(as_text=True)
-        for phrase in ("没有账号级访问控制", "固定期限自动删除", "sessionStorage", "不是加密存储", "不会删除服务器已有输出"):
+        for phrase in ("没有账号体系", "当前生成会话的 Cookie", "固定期限自动删除", "sessionStorage", "不是加密存储", "不会删除服务器已有输出"):
             self.assertIn(phrase, text)
 
     def test_documentation_uses_runtime_limits(self):
@@ -43,12 +43,14 @@ class PublicPagesTests(unittest.TestCase):
         with patch("app._image_urls_by_prefix", return_value=[]):
             response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["Cache-Control"], "private, no-store")
         text = response.get_data(as_text=True)
         self.assertIn("会议资料排版台", text)
         self.assertIn('id="generateForm"', text)
         self.assertIn('href="/info/privacy"', text)
         with self.client.session_transaction() as session:
-            session["last_pdf_filename"] = "test.pdf"
+            session["last_result_prefix"] = "web_1234567890"
+            session["last_pdf_filename"] = "web_1234567890.pdf"
         with patch("app._image_urls_by_prefix", return_value=["/output/test.jpg"]):
             response = self.client.get("/")
         self.assertEqual(response.status_code, 200)

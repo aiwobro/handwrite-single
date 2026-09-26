@@ -502,6 +502,12 @@ h1 {
   gap: 10px;
 }
 
+[data-template-fields] {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
 .field {
   display: grid;
   min-width: 0;

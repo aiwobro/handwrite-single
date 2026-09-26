@@ -132,49 +132,33 @@
             <div class="block-head">
               <div class="block-title">
                 <div>
-                  <h3 id="meetingInfoTitle">会议信息 <small>选填</small></h3>
-                  <p>用于填写纸张首页的基本信息，不需要时可以留空。</p>
+                  <h3 id="meetingInfoTitle">填写信息</h3>
+                  <p>按所选模板显示，填写在首页；标有 * 的字段必填。</p>
                 </div>
               </div>
             </div>
 
-            <label class="field">
-              <span>会议日期</span>
-              <input
-                type="date"
-                name="meeting_date"
-                id="meetingDateInput"
-                value="{{ form_data.get('meeting_date', '') }}"
-                autocomplete="off"
-              >
-            </label>
-
-            <label class="field">
-              <span>会议地点</span>
-              <input name="venue" value="{{ form_data.get('venue', '') }}" placeholder="例如：A 栋三层第一会议室" maxlength="128" autocomplete="organization">
-            </label>
-
-            <label class="field">
-              <span>会议标题</span>
-              <input name="meeting_title" value="{{ form_data.get('meeting_title', '') }}" placeholder="例如：第三季度项目进度总结会议" maxlength="256" autocomplete="off">
-            </label>
-
-            <div class="dual-row">
+            {% for paper, fields in template_fields.items() %}
+            <div data-template-fields="{{ paper }}" {% if paper != form_data.get('paper_type', default_paper_type) %}hidden{% endif %}>
+              {% if paper in legacy_date_templates %}
+              {% set date_required = fields | selectattr('id', 'in', ['year', 'month', 'day']) | selectattr('required') | list | length > 0 %}
+              <label class="field"><span>日期{% if date_required %} *{% endif %}</span><input type="date" name="{{ field_input_name(paper, 'meeting_date') }}" value="{{ form_data.get(field_input_name(paper, 'meeting_date'), form_data.get('meeting_date', '')) }}" {% if date_required %}required{% endif %} {% if paper != form_data.get('paper_type', default_paper_type) %}disabled{% endif %}></label>
+              {% endif %}
+              {% for field in fields %}
+              {% if not (paper in legacy_date_templates and field.id in ['year', 'month', 'day']) %}
+              {% set input_name = field_input_name(paper, field.id) %}
               <label class="field">
-                <span>主持人</span>
-                <input name="chairperson" value="{{ form_data.get('chairperson', '') }}" placeholder="姓名" maxlength="64" autocomplete="off">
+                <span>{{ field.label }}{% if field.required %} *{% endif %}</span>
+                {% if field.type == 'textarea' %}
+                <textarea name="{{ input_name }}" rows="3" maxlength="{{ field.max_length }}" placeholder="{{ field.placeholder }}" {% if field.required %}required{% endif %} {% if paper != form_data.get('paper_type', default_paper_type) %}disabled{% endif %}>{{ form_data.get(input_name, form_data.get(field.id, '')) }}</textarea>
+                {% else %}
+                <input name="{{ input_name }}" maxlength="{{ field.max_length }}" placeholder="{{ field.placeholder }}" autocomplete="off" {% if field.required %}required{% endif %} {% if paper != form_data.get('paper_type', default_paper_type) %}disabled{% endif %} value="{{ form_data.get(input_name, form_data.get(field.id, '')) }}">
+                {% endif %}
               </label>
-
-              <label class="field">
-                <span>记录人</span>
-                <input name="recorder" value="{{ form_data.get('recorder', '') }}" placeholder="姓名" maxlength="64" autocomplete="off">
-              </label>
+              {% endif %}
+              {% else %}<p>此模板仅需填写正文。</p>{% endfor %}
             </div>
-
-            <label class="field">
-              <span>参会人</span>
-              <input name="attendees" value="{{ form_data.get('attendees', '') }}" placeholder="多人请使用逗号分隔" maxlength="256" autocomplete="off">
-            </label>
+            {% endfor %}
           </section>
 
           <div class="form-actions">
@@ -183,7 +167,7 @@
               <span id="generateBtnText">{% if images %}重新生成{% else %}开始生成{% endif %}</span>
             </button>
             <p>通常需要数秒，页数和正文长度会影响生成时间。</p>
-            <p class="usage-notice">请勿提交机密或敏感资料。结果链接可被知情者访问，当前无固定自动删除期限。使用前请阅读<a href="{{ url_for('public_page', page='privacy') }}">隐私政策</a>和<a href="{{ url_for('public_page', page='terms') }}">服务条款</a>。</p>
+            <p class="usage-notice">请勿提交机密或敏感资料。结果需在当前生成会话中访问，服务器文件无固定自动删除期限。使用前请阅读<a href="{{ url_for('public_page', page='privacy') }}">隐私政策</a>和<a href="{{ url_for('public_page', page='terms') }}">服务条款</a>。</p>
           </div>
         </form>
       </section>

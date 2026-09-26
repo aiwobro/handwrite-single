@@ -25,6 +25,21 @@
     return;
   }
   const labels = Object.fromEntries([...$('field').options].map(o => [o.value, o.textContent]));
+  const commonLabels = {...labels};
+  for (const [id, label] of Object.entries(commonLabels)) {
+    if (id === 'body') continue;
+    const option = document.createElement('option'); option.value = id; option.textContent = label; $('commonField').append(option);
+  }
+  let definitions = Object.fromEntries(Object.entries(labels).filter(([key]) => key !== 'body').map(([id, label]) =>
+    [id, {id, label, type: 'text', required: false, max_length: 256, placeholder: ''}]));
+  function refreshFields() {
+    const selectedKey = $('field').value;
+    $('field').replaceChildren();
+    for (const [key, label] of Object.entries(labels)) {
+      const option = document.createElement('option'); option.value = key; option.textContent = label; $('field').append(option);
+    }
+    $('field').value = Object.hasOwn(labels, selectedKey) ? selectedKey : 'body';
+  }
   let sides = {}, zoom = 1, mode = 'draw', forceDraw = false, action = null, space = false, dirty = false, busy = false;
   const svg = $('canvas'), viewport = $('viewport'), ns = 'http://www.w3.org/2000/svg';
   const current = () => sides[$('side').value];
@@ -43,6 +58,15 @@
   }
   function syncControls() {
     const s = current(), box = selected();
+    const definition = definitions[$('field').value];
+    $('fieldSettings').hidden = !definition || $('side').value === 'back';
+    if (definition) {
+      $('fieldLabel').value = definition.label;
+      $('fieldType').value = definition.type;
+      $('fieldRequired').value = definition.required ? 'yes' : 'no';
+      $('fieldLimit').value = definition.max_length;
+      $('fieldPlaceholder').value = definition.placeholder;
+    }
     for (const [id, key] of [['boxX', 'x'], ['boxY', 'y'], ['boxW', 'width'], ['boxH', 'height']]) {
       $(id).value = box ? box[key] : ''; $(id).disabled = !box;
     }
@@ -70,6 +94,7 @@
       if (s && s.body) $('rows').value = Math.max(1, Math.floor((s.body.height - s.font_size) / s.line_spacing) + 1);
       $('layoutHint').textContent = '兼容旧草稿：正文框顶部是第一行文字行框顶部，虚线不是纸上横线。切换到“按纸张格线排版”后，请确认矩形覆盖完整格子，并设置纸张实际行数。';
     }
+    syncPaperSize();
     $('imageInfo').textContent = s ? `${s.width} × ${s.height} 像素 · 当前面` : '未上传图片';
     for (const option of $('field').options) option.disabled = $('side').value === 'back' && option.value !== 'body';
   }
@@ -217,6 +242,40 @@
     } catch (error) { status(error.message, true); }
     finally { event.target.value = ''; }
   });
+  $('addCommonField').onclick = () => {
+    const id = $('commonField').value;
+    if (!Object.hasOwn(definitions, id)) {
+      if (Object.keys(definitions).length >= 40) { status('最多40个字段。', true); return; }
+      labels[id] = commonLabels[id];
+      definitions[id] = {id, label: labels[id], type: 'text', required: false, max_length: 256, placeholder: ''};
+    }
+    $('side').value = 'front'; refreshFields(); $('field').value = id; setMode('draw'); changed(); paint();
+  };
+  $('addField').onclick = () => {
+    const label = prompt('新字段名称，例如：天气状况');
+    if (!label || !label.trim()) return;
+    if (Object.keys(definitions).length >= 40) { status('最多40个字段。', true); return; }
+    const id = 'field_' + crypto.randomUUID().replaceAll('-', '');
+    labels[id] = label.trim().slice(0, 80);
+    definitions[id] = {id, label: labels[id], type: 'text', required: false, max_length: 256, placeholder: ''};
+    $('side').value = 'front'; refreshFields(); $('field').value = id; setMode('draw'); changed(); paint();
+  };
+  for (const id of ['fieldLabel', 'fieldType', 'fieldRequired', 'fieldLimit', 'fieldPlaceholder']) {
+    $(id).addEventListener('change', () => {
+      const field = definitions[$('field').value]; if (!field) return;
+      field.label = $('fieldLabel').value.trim() || field.label;
+      field.type = $('fieldType').value; field.required = $('fieldRequired').value === 'yes';
+      field.max_length = clamp(Math.round(Number($('fieldLimit').value)) || 256, 1, 2000);
+      field.placeholder = $('fieldPlaceholder').value;
+      labels[field.id] = field.label; refreshFields(); changed(); paint();
+    });
+  }
+  $('removeField').onclick = () => {
+    const key = $('field').value;
+    if (!definitions[key] || !confirm('移除此字段及所有对应选框？')) return;
+    for (const side of Object.values(sides)) delete side.meta[key];
+    delete definitions[key]; delete labels[key]; refreshFields(); changed(); paint();
+  };
   $('side').addEventListener('change', () => { $('field').value = 'body'; setMode('draw'); paint(); fit(); });
   $('field').addEventListener('change', () => { setMode('draw'); forceDraw = !selected(); paint(); });
   $('draw').onclick = () => { setMode('draw'); forceDraw = true; $('modeHint').textContent = '下一次拖动将重画当前字段的框；完成后可直接拖动、缩放。'; }; $('pan').onclick = () => setMode('pan');
@@ -274,8 +333,34 @@
     if (spacing < s.font_size || s.body.height < s.font_size) { status('区域不足以容纳这些行，请减少行数、减小字号或加大区域。', true); return; }
     s.line_spacing = spacing; changed(); paint();
   };
+  const paperSizes = {a4: [210, 297], a5: [148, 210], letter: [215.9, 279.4]};
+  function paperSize() {
+    const size = {width_mm: Number($('paperWidth').value), height_mm: Number($('paperHeight').value)};
+    if (!Object.values(size).every(value => Number.isFinite(value) && value >= 50 && value <= 1000)) throw new Error('纸张宽高须为50至1000毫米。');
+    return size;
+  }
+  function syncPaperSize() {
+    const width = Number($('paperWidth').value), height = Number($('paperHeight').value);
+    $('paperSizePreset').value = Object.keys(paperSizes).find(key => paperSizes[key][0] === width && paperSizes[key][1] === height) || 'custom';
+    const s = current();
+    const mismatch = s && Math.abs((s.width / s.height) / (width / height) - 1) > 0.01;
+    $('paperSizeHint').textContent = mismatch
+      ? '注意：当前图片宽高比与纸张相差超过1%，PDF 将等比居中留白。请确认纸张方向和尺寸；试写预览仍显示原图。'
+      : 'PDF 按此实际尺寸导出；打印请选择实际大小 / 100%。试写预览仍显示原图，尺寸设置不改变标注坐标。';
+  }
+  $('paperSizePreset').onchange = () => {
+    const size = paperSizes[$('paperSizePreset').value];
+    if (size) { $('paperWidth').value = size[0]; $('paperHeight').value = size[1]; }
+    changed(); syncPaperSize();
+  };
+  for (const id of ['paperWidth', 'paperHeight']) $(id).onchange = () => { changed(); syncPaperSize(); };
+  $('swapPaperSize').onclick = () => {
+    const width = $('paperWidth').value; $('paperWidth').value = $('paperHeight').value; $('paperHeight').value = width;
+    changed(); syncPaperSize();
+  };
   function payload(validate = true) {
-    const result = {id: $('templateId').value.trim(), display_name: $('templateName').value.trim(), sides};
+    const fields = Object.values(definitions).filter(field => !validate || (sides.front && Object.hasOwn(sides.front.meta, field.id)));
+    const result = {id: $('templateId').value.trim(), display_name: $('templateName').value.trim(), paper_size: paperSize(), fields, sides};
     if (validate) {
       if (!/^[a-z][a-z0-9_-]{0,47}$/.test(result.id)) throw new Error('请填写合法模板 ID：小写字母开头，最多48位，仅含小写字母、数字、_、-。');
       if (!result.display_name) throw new Error('请填写模板显示名称。');
@@ -294,12 +379,53 @@
   }
   $('templateId').oninput = changed; $('templateName').oninput = changed;
   $('draft').onclick = () => { download(new Blob([JSON.stringify(payload(false))], {type: 'application/json'}), 'editor.json'); dirty = false; status('标注草稿已下载。'); };
-  $('importDraft').addEventListener('change', async event => {
-    const file = event.target.files[0]; if (!file) return;
+  let editing = null;
+  function syncEditing() {
+    $('update').disabled = busy || !editing;
+    $('editingInfo').textContent = editing ? `正在编辑：${editing.id}。保存修改保持原 ID；另存为请填写新 ID。` : '当前为新建模式。旧模板缺少 editor.json 时不可直接编辑。';
+  }
+  async function refreshTemplates() {
+    const result = await (await api('list', {})).json();
+    $('existingTemplate').replaceChildren(new Option('请选择已有模板', ''));
+    for (const item of result.templates) {
+      const option = new Option(`${item.label}${item.editable ? '' : '（旧模板，不可编辑）'}`, item.id);
+      option.disabled = !item.editable; $('existingTemplate').append(option);
+    }
+  }
+  $('refreshTemplates').onclick = () => refreshTemplates().catch(error => status(error.message, true));
+  $('loadTemplate').onclick = async () => {
+    if (busy) return;
     try {
-      if (file.size > 24 * 1024 * 1024) throw new Error('草稿文件超过24MB。');
-      const data = JSON.parse(await file.text()), imported = {};
+      const id = $('existingTemplate').value;
+      if (!id) throw new Error('请选择可编辑的模板。');
+      busy = true; syncEditing();
+      const result = await (await api('load', {id})).json();
+      if (await importData(result.draft)) {
+        editing = {id, revision: result.revision}; dirty = false;
+        status('模板已加载，可以修改或另存为。');
+      }
+    } catch (error) { status(error.message, true); }
+    finally { busy = false; syncEditing(); }
+  };
+  async function importData(data) {
+      const imported = {};
+      const size = data.paper_size ?? {width_mm: 210, height_mm: 297};
+      if (!size || typeof size !== 'object' || !['width_mm', 'height_mm'].every(key => typeof size[key] === 'number' && Number.isFinite(size[key]) && size[key] >= 50 && size[key] <= 1000)) throw new Error('草稿纸张尺寸无效。');
       if (!data.sides || typeof data.sides !== 'object') throw new Error('无效草稿。');
+      const importedDefinitions = {};
+      const rawFields = data.fields ?? Object.entries(commonLabels).filter(([key]) => key !== 'body').map(([id, label]) =>
+        ({id, label, type: 'text', required: false, max_length: 256, placeholder: ''}));
+      if (!Array.isArray(rawFields) || rawFields.length > 40) throw new Error('字段定义无效。');
+      for (const field of rawFields) {
+        if (!field || typeof field.id !== 'string' || !/^[a-z][a-z0-9_]{0,47}$/.test(field.id)
+            || ['body', 'content', 'paper_type', '__proto__', 'constructor', 'prototype'].includes(field.id)
+            || Object.hasOwn(importedDefinitions, field.id)
+            || typeof field.label !== 'string' || !field.label.trim() || field.label.length > 80
+            || !['text', 'textarea'].includes(field.type) || typeof field.required !== 'boolean'
+            || !Number.isInteger(field.max_length) || field.max_length < 1 || field.max_length > 2000
+            || typeof field.placeholder !== 'string' || field.placeholder.length > 200) throw new Error('字段定义无效或重复。');
+        importedDefinitions[field.id] = {...field};
+      }
       for (const side of ['front', 'back']) {
         const raw = data.sides[side]; if (!raw) continue;
         if (typeof raw.image !== 'string' || !/^data:image\/(png|jpeg);base64,/.test(raw.image)) throw new Error('草稿图片无效。');
@@ -310,7 +436,10 @@
           return {x: box.x, y: box.y, width: box.width, height: box.height};
         };
         const meta = {};
-        if (side === 'front') for (const key of Object.keys(labels)) { if (key !== 'body' && raw.meta && raw.meta[key]) meta[key] = validBox(raw.meta[key]); }
+        for (const [key, box] of Object.entries(raw.meta || {})) {
+          if (side !== 'front' || !Object.hasOwn(importedDefinitions, key)) throw new Error('存在未定义字段或背面字段。');
+          meta[key] = validBox(box);
+        }
         const font = raw.font_size, mode = raw.body_mode ?? 'legacy';
         if (!['legacy', 'grid'].includes(mode)) throw new Error('草稿正文模式无效。');
         const spacing = raw.line_spacing;
@@ -326,11 +455,24 @@
       }
       if (!Object.keys(imported).length) throw new Error('草稿没有图片。');
       if (dirty && !confirm('导入将替换当前未保存标注，是否继续？')) return;
+      $('paperWidth').value = size.width_mm; $('paperHeight').value = size.height_mm;
+      definitions = importedDefinitions;
+      for (const key of Object.keys(labels)) if (key !== 'body') delete labels[key];
+      for (const field of Object.values(definitions)) labels[field.id] = field.label;
+      refreshFields();
       sides = imported; $('templateId').value = typeof data.id === 'string' ? data.id.slice(0, 48) : '';
       $('templateName').value = typeof data.display_name === 'string' ? data.display_name.slice(0, 80) : '';
       $('side').value = imported.front ? 'front' : 'back'; $('field').value = 'body'; changed(); fit(); status('草稿已导入。');
+      return true;
+  }
+  $('importDraft').addEventListener('change', async event => {
+    const file = event.target.files[0]; if (!file || busy) return;
+    try {
+      busy = true; syncEditing();
+      if (file.size > 24 * 1024 * 1024) throw new Error('草稿文件超过24MB。');
+      if (await importData(JSON.parse(await file.text()))) { editing = null; syncEditing(); }
     } catch (error) { status('导入失败：' + error.message, true); }
-    finally { event.target.value = ''; }
+    finally { busy = false; syncEditing(); event.target.value = ''; }
   });
   let previewURL;
   async function execute(kind) {
@@ -338,9 +480,14 @@
     try {
       const data = payload();
       if (kind === 'save' && !confirm('将背景图及标注保存到项目，并向纸张注册表新增模板；不会覆盖已有模板。确认保存？')) return;
-      busy = true; for (const id of ['preview', 'export', 'save']) $(id).disabled = true;
+      if (kind === 'update') {
+        if (!editing || editing.id !== data.id) throw new Error('保存修改须保持加载时的模板 ID；新 ID 请使用另存为。');
+        if (!confirm('更新原模板？系统会先备份原版本，不影响已生成文件。')) return;
+        data.revision = editing.revision;
+      }
+      busy = true; for (const id of ['preview', 'export', 'save', 'update']) $(id).disabled = true;
       status('正在处理，请稍候……');
-      const snapshot = JSON.stringify(data);
+      const snapshot = JSON.stringify(payload(false));
       const response = await api(kind === 'preview' ? `preview?side=${$('side').value}` : kind, data);
       if (kind === 'preview') {
         if (previewURL) URL.revokeObjectURL(previewURL);
@@ -349,12 +496,15 @@
       } else if (kind === 'export') {
         download(await response.blob(), data.id + '.zip'); if (snapshot === JSON.stringify(payload(false))) dirty = false; status('模板包已导出。');
       } else {
-        status((await response.json()).message); if (snapshot === JSON.stringify(payload(false))) dirty = false;
+        const result = await response.json();
+        if (kind === 'update') editing.revision = result.revision;
+        status(result.message); if (snapshot === JSON.stringify(payload(false))) dirty = false;
+        await refreshTemplates();
       }
     } catch (error) { status(error.message, true); }
-    finally { busy = false; for (const id of ['preview', 'export', 'save']) $(id).disabled = false; }
+    finally { busy = false; for (const id of ['preview', 'export', 'save']) $(id).disabled = false; syncEditing(); }
   }
-  for (const kind of ['preview', 'export', 'save']) $(kind).onclick = () => execute(kind);
+  for (const kind of ['preview', 'export', 'save', 'update']) $(kind).onclick = () => execute(kind);
   $('closePreview').onclick = () => $('previewDialog').close();
   $('logout').onclick = async () => {
     if (dirty && !confirm('有未保存标注，请先下载草稿。仍然退出？')) return;
@@ -362,4 +512,5 @@
   };
   window.addEventListener('beforeunload', event => { if (dirty) { event.preventDefault(); event.returnValue = ''; } });
   paint();
+  refreshTemplates().catch(error => status('加载模板列表失败：' + error.message, true));
 })();

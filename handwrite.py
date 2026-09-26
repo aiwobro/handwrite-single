@@ -5,6 +5,7 @@ import sys
 import copy
 import math
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
+from paper_size import normalize_paper_size
 
 try:
     import yaml
@@ -706,15 +707,14 @@ class HandWriter:
 
         self._draw_line_tokens(line_tokens)
 
-    def save_all(self, output_prefix="output", output_format="jpg"):
+    def save_all(self, output_prefix="output", output_format="jpg", output_dir=None):
         """保存所有生成的页面为单独的图片文件"""
         if self.current_image:
             self.pages.append(self.current_image)
             self.current_image = None
 
-        folder_path = os.path.join(".", "output")
-        if not os.path.exists(folder_path):
-            os.makedirs(folder_path)
+        folder_path = os.fspath(output_dir) if output_dir is not None else os.path.join(".", "output")
+        os.makedirs(folder_path, exist_ok=True)
 
         for i, page in enumerate(self.pages):
             blurred_page = page.filter(ImageFilter.GaussianBlur(radius=0.5))
@@ -722,12 +722,14 @@ class HandWriter:
             blurred_page.save(filename)
             print(f"已保存: {filename}")
 
-    def save_pdf(self, output_prefix="output", resolution=150):
+    def save_pdf(self, output_prefix="output", resolution=150, paper_size=None, output_dir=None):
         """将所有页面合并为一个 PDF 文件，使用 Pillow 内置 PDF 导出
 
         Args:
             output_prefix: 输出文件名前缀，PDF 文件名为 {prefix}.pdf
-            resolution: PDF 分辨率（DPI），默认 150
+            resolution: 保留旧调用参数；PDF 物理尺寸不再由固定 DPI 决定
+            paper_size: 可选毫米尺寸；默认采用模板尺寸，未配置则为 A4
+            output_dir: 可选输出目录；默认相对于当前工作目录的 output/
 
         Returns:
             str: 生成的 PDF 文件路径
@@ -740,19 +742,30 @@ class HandWriter:
             print("【警告】没有可导出的页面，跳过 PDF 生成。")
             return None
 
-        folder_path = os.path.join(".", "output")
-        if not os.path.exists(folder_path):
-            os.makedirs(folder_path)
+        folder_path = os.fspath(output_dir) if output_dir is not None else os.path.join(".", "output")
+        os.makedirs(folder_path, exist_ok=True)
 
-        # 统一对所有页面应用模糊效果后再生成 PDF
-        blurred_pages = [page.filter(ImageFilter.GaussianBlur(radius=0.5)) for page in self.pages]
+        size = normalize_paper_size(paper_size if paper_size is not None else self.config_front.get('paper_size'))
+        width_mm, height_mm = size['width_mm'], size['height_mm']
+        ratio = width_mm / height_mm
         filename = os.path.join(folder_path, f"{output_prefix}.pdf")
-        blurred_pages[0].save(
-            filename, "PDF",
-            save_all=True,
-            append_images=blurred_pages[1:],
-            resolution=resolution,
-        )
+        # 每页像素尺寸可能不同，逐页使用独立 DPI，确保所有 MediaBox 都是设定毫米尺寸。
+        # 保持原图像素不变；比例不符时扩展白色画布，不裁切、不强行拉伸。
+        for index, page in enumerate(self.pages):
+            blurred = page.filter(ImageFilter.GaussianBlur(radius=0.5)).convert('RGB')
+            if page.width / page.height >= ratio:
+                width, height = page.width, max(page.height, math.ceil(page.width / ratio))
+            else:
+                width, height = max(page.width, math.ceil(page.height * ratio)), page.height
+            # 极端自定义宽高比可能产生巨大留白画布，限制额外内存占用。
+            if width * height > 24_000_000:
+                scale = math.sqrt(24_000_000 / (width * height))
+                width, height = max(1, int(width * scale)), max(1, int(height * scale))
+                blurred = blurred.resize((max(1, int(page.width * scale)), max(1, int(page.height * scale))), getattr(Image, 'Resampling', Image).LANCZOS)
+            canvas = Image.new('RGB', (width, height), 'white')
+            canvas.paste(blurred, ((width - blurred.width) // 2, (height - blurred.height) // 2))
+            canvas.save(filename, 'PDF', append=index > 0,
+                        dpi=(width * 25.4 / width_mm, height * 25.4 / height_mm))
         print(f"已保存 PDF: {filename}")
         return filename
 
@@ -1008,6 +1021,9 @@ def resolve_paper_layout(config, paper_type_override=None):
     if not isinstance(front, dict) or not isinstance(back, dict):
         raise ValueError(f"纸张类型 `{paper_type}` 配置非法：必须包含 front/back 对象。")
 
+    size = normalize_paper_size(selected.get('paper_size'))
+    front = dict(front, paper_size=size)
+    back = dict(back, paper_size=size)
     return paper_type, front, back, all_presets
 
 

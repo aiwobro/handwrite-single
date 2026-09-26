@@ -1,12 +1,14 @@
 import os
 import random
+import re
 import secrets
 import uuid
 from datetime import date
 from pathlib import Path
 from zipfile import ZIP_STORED, ZipFile
 
-from flask import Flask, abort, jsonify, redirect, render_template, request, send_from_directory, session, url_for
+from flask import Flask, abort, jsonify, make_response, redirect, render_template, request, send_from_directory, session, url_for
+from werkzeug.exceptions import RequestEntityTooLarge
 
 from handwrite import (
     DEFAULT_PAPER_TYPE,
@@ -18,6 +20,8 @@ from handwrite import (
     resolve_paper_layout,
 )
 
+
+from template_fields import fields_for_preset, field_input_name, values_from_form, uses_legacy_date
 
 BASE_DIR = Path(__file__).resolve().parent
 OUTPUT_DIR = BASE_DIR / "output"
@@ -33,6 +37,7 @@ SESSION_PDF_FILENAME_KEY = "last_pdf_filename"
 
 MAX_CONTENT_CHARS = 12000
 MAX_GENERATED_PAGES = 20
+MAX_GENERATION_REQUEST_BYTES = 1024 * 1024
 SESSION_FIELD_LIMITS = {
     "meeting_date": 10,
     "venue": 128,
@@ -288,6 +293,9 @@ def _render_index(images=None, form_data=None, error=None, pdf_url=None, zip_url
         form_data=form_data,
         paper_types=paper_types,
         paper_options=paper_options,
+        template_fields={key: fields_for_preset(value) for key, value in presets.items()},
+        field_input_name=field_input_name,
+        legacy_date_templates={key for key, value in presets.items() if uses_legacy_date(value)},
         paper_display_names=paper_display_names,
         default_paper_type=default_paper_type,
         paper_preview_map=paper_preview_map,
@@ -307,11 +315,21 @@ def _generated_page_sort_key(path):
         return 1, path.name
 
 
-def _image_paths_by_prefix(output_prefix, output_format="jpg"):
-    if not isinstance(output_prefix, str) or not output_prefix.strip():
-        return []
+def _valid_result_prefix(output_prefix):
+    # 兼容当前会话中的旧结果 ID；新结果使用完整 UUID。
+    return isinstance(output_prefix, str) and re.fullmatch(
+        r"web_(?:[0-9a-f]{10}|[0-9a-f]{32})", output_prefix
+    ) is not None
 
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+def _session_result_prefix():
+    prefix = session.get(SESSION_RESULT_PREFIX_KEY)
+    return prefix if _valid_result_prefix(prefix) else None
+
+
+def _image_paths_by_prefix(output_prefix, output_format="jpg"):
+    if not _valid_result_prefix(output_prefix):
+        return []
     image_format = "png" if output_format.lower() == "png" else "jpg"
     generated = sorted(
         OUTPUT_DIR.glob(f"{output_prefix}_page_*.{image_format}"),
@@ -347,10 +365,10 @@ def _clear_page_state():
     session.pop(SESSION_PDF_FILENAME_KEY, None)
 
 
-def _generation_response(ok, message=None):
+def _generation_response(ok, message=None, status=None):
     redirect_url = url_for("index")
     if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-        status = 200 if ok else 422
+        status = status if status is not None else (200 if ok else 422)
         return jsonify({
             "ok": ok,
             "message": message or "",
@@ -387,7 +405,7 @@ def generate_images(meta, content, paper_type=None):
         paper_type_override=paper_type,
     )
 
-    output_prefix = f"web_{uuid.uuid4().hex[:10]}"
+    output_prefix = f"web_{uuid.uuid4().hex}"
 
     # Web 端统一生成 JPG 页面；导出格式在结果区按用途提供。
     image_format = "jpg"
@@ -403,12 +421,12 @@ def generate_images(meta, content, paper_type=None):
     writer.write_meta(meta)
     if content:
         writer.write_text(content.strip())
-    writer.save_all(output_prefix, image_format)
+    writer.save_all(output_prefix, image_format, output_dir=OUTPUT_DIR)
 
     # PDF 生成：始终生成，供用户下载
     pdf_filename = None
     try:
-        pdf_path = writer.save_pdf(output_prefix)
+        pdf_path = writer.save_pdf(output_prefix, output_dir=OUTPUT_DIR)
         if pdf_path:
             pdf_filename = os.path.basename(pdf_path)
     except Exception:
@@ -426,19 +444,22 @@ def generate_images(meta, content, paper_type=None):
 def index():
     form_data = session.get(SESSION_FORM_KEY, {})
     error = session.get(SESSION_ERROR_KEY)
-    result_prefix = session.get(SESSION_RESULT_PREFIX_KEY)
+    result_prefix = _session_result_prefix()
     pdf_filename = session.get(SESSION_PDF_FILENAME_KEY)
     images = _image_urls_by_prefix(result_prefix)
-    pdf_url = url_for("serve_output", filename=pdf_filename) if pdf_filename else None
+    pdf_url = (url_for("serve_output", filename=pdf_filename)
+               if images and pdf_filename == f"{result_prefix}.pdf" else None)
     zip_url = url_for("download_images_zip") if images else None
 
-    return _render_index(
+    response = make_response(_render_index(
         images=images or None,
         form_data=form_data,
         error=error,
         pdf_url=pdf_url,
         zip_url=zip_url,
-    )
+    ))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 PUBLIC_PAGES = {
@@ -471,7 +492,14 @@ def new_generation():
 
 @app.route("/generate", methods=["POST"])
 def generate():
-    form_data = {k: v for k, v in request.form.items()}
+    # 公开表单可能带自定义字段；在解析正文前拒绝异常大的请求体。
+    request.max_content_length = MAX_GENERATION_REQUEST_BYTES
+    try:
+        form_data = {k: v for k, v in request.form.items()}
+    except RequestEntityTooLarge:
+        message = "提交内容过大，请缩短正文或填写信息后重试。"
+        _save_page_state(error=message, result_prefix=None)
+        return _generation_response(False, message, status=413)
     content = request.form.get("content", "").strip()
     paper_type = request.form.get("paper_type", "").strip() or None
     if paper_type:
@@ -491,7 +519,15 @@ def generate():
         return _generation_response(False, message)
 
     try:
-        meta = _build_meta_from_form(request.form)
+        config = _load_web_config()
+        selected, _, _, presets = resolve_paper_layout(config, paper_type_override=paper_type)
+        # 仅接收当前模板声明的字段；兼容旧客户端的固定字段和日期。
+        keys = {field['id'] for field in fields_for_preset(presets[selected])}
+        legacy_form = {key: request.form[key] for key in keys if key in request.form}
+        if {'year', 'month', 'day'} <= keys and 'meeting_date' in request.form:
+            legacy_form['meeting_date'] = request.form['meeting_date']
+        legacy = _build_meta_from_form(legacy_form)
+        meta = values_from_form(request.form, selected, presets[selected], legacy)
     except ValueError as exc:
         message = str(exc)
         _save_page_state(form_data=form_data, error=message, result_prefix=None)
@@ -520,12 +556,8 @@ def generate():
 
 @app.route("/download/images.zip", methods=["GET"])
 def download_images_zip():
-    output_prefix = session.get(SESSION_RESULT_PREFIX_KEY, "")
-    if not isinstance(output_prefix, str) or not output_prefix.startswith("web_"):
-        abort(404)
-
-    prefix_suffix = output_prefix.removeprefix("web_")
-    if len(prefix_suffix) != 10 or not all(char in "0123456789abcdef" for char in prefix_suffix):
+    output_prefix = _session_result_prefix()
+    if not output_prefix:
         abort(404)
 
     image_paths = _image_paths_by_prefix(output_prefix)
@@ -546,21 +578,36 @@ def download_images_zip():
             if temp_path.exists():
                 temp_path.unlink()
 
-    return send_from_directory(
+    return _private_output_response(send_from_directory(
         str(OUTPUT_DIR),
         zip_filename,
         as_attachment=True,
         download_name="handwrite_images.zip",
-    )
+    ))
+
+
+def _private_output_response(response):
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @app.route("/output/<path:filename>", methods=["GET"])
 def serve_output(filename):
-    return send_from_directory(str(OUTPUT_DIR), filename)
+    prefix = _session_result_prefix()
+    if not prefix or re.fullmatch(
+        re.escape(prefix) + r"(?:_page_[1-9][0-9]*\.(?:jpg|png)|\.pdf|_images\.zip)", filename
+    ) is None:
+        abort(404)
+    return _private_output_response(send_from_directory(str(OUTPUT_DIR), filename))
 
 
 @app.route("/paper-assets/<path:filename>", methods=["GET"])
 def serve_paper_asset(filename):
+    if Path(filename).suffix.lower() not in {".jpg", ".jpeg", ".png"}:
+        abort(404)
     paper_root = PAPERS_DIR.resolve()
     target = (paper_root / filename).resolve()
 
