@@ -93,6 +93,27 @@
             </div>
           </section>
 
+          <section class="form-block font-block" aria-labelledby="fontTitle">
+            <div class="block-head">
+              <div class="block-title">
+                <div>
+                  <h3 id="fontTitle">选择字体</h3>
+                  <p>字体会同时用于正文和首页填写信息。</p>
+                </div>
+              </div>
+            </div>
+
+            <label class="field">
+              <span>字体</span>
+              <select name="font_id" id="fontSelect" aria-describedby="fontHelp">
+                {% for font in font_options %}
+                <option value="{{ font.value }}" {% if form_data.get('font_id', default_font_id) == font.value %}selected{% endif %}>{{ font.label }}</option>
+                {% endfor %}
+              </select>
+              <small class="field-help" id="fontHelp">选择字体后，每次生成仍会保留轻微的字号、旋转和字距变化。</small>
+            </label>
+          </section>
+
           <section class="form-block content-block" aria-labelledby="contentTitle">
             <div class="block-head content-head">
               <div class="block-title">

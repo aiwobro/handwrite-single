@@ -1032,7 +1032,7 @@ def validate_config(config, config_front, config_back, paper_type):
     warnings = []
     errors = []
 
-    fonts = config.get("fonts", [os.path.join(PROJECT_DIR, "fonts", "font0.ttf")])
+    fonts = config.get("fonts", [os.path.join(PROJECT_DIR, "fonts", "Aa偏偏你是我的期许.ttf")])
     if not isinstance(fonts, list) or not fonts:
         errors.append("`fonts` 必须是非空列表。")
     else:
@@ -1215,7 +1215,7 @@ if __name__ == "__main__":
         print(f"已设置随机种子: {args.seed}")
 
     # 字体路径
-    fonts = config.get("fonts", [os.path.join(PROJECT_DIR, "fonts", "font0.ttf")])
+    fonts = config.get("fonts", [os.path.join(PROJECT_DIR, "fonts", "Aa偏偏你是我的期许.ttf")])
 
     # 获取正文内容
     content = ""

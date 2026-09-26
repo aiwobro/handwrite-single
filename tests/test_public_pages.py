@@ -47,6 +47,9 @@ class PublicPagesTests(unittest.TestCase):
         text = response.get_data(as_text=True)
         self.assertIn("会议资料排版台", text)
         self.assertIn('id="generateForm"', text)
+        self.assertIn('name="font_id"', text)
+        self.assertIn("Aa偏偏你是我的期许", text)
+        self.assertIn("Aa祝你我明媚向春天", text)
         self.assertIn('href="/info/privacy"', text)
         with self.client.session_transaction() as session:
             session["last_result_prefix"] = "web_1234567890"

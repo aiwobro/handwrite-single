@@ -240,7 +240,7 @@ def preview():
             (Path(tmp) / filename).write_bytes(binary)
         layout = copy.deepcopy(preset[side])
         layout["bg_file"] = str(Path(tmp) / Path(layout["bg_file"]).name)
-        writer = HandWriter([str(root / "fonts/font0.ttf")], layout, layout, rng=random.Random(42))
+        writer = HandWriter([str(root / "fonts/Aa偏偏你是我的期许.ttf")], layout, layout, rng=random.Random(42))
         if side == "front":
             samples = dict(year="2026", month="12", day="28", venue="第一会议室", meeting_title="项目进度总结会议",
                            chairperson="张三", recorder="李四", attendees="王五、赵六、张三、李四")

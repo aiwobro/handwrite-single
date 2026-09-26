@@ -26,7 +26,16 @@ from template_fields import fields_for_preset, field_input_name, values_from_for
 BASE_DIR = Path(__file__).resolve().parent
 OUTPUT_DIR = BASE_DIR / "output"
 PAPERS_DIR = BASE_DIR / "papers"
-DEFAULT_FONT = BASE_DIR / "fonts" / "font0.ttf"
+DEFAULT_FONT_ID = "aa-pianpian"
+FONT_OPTIONS = (
+    {"value": DEFAULT_FONT_ID, "label": "Aa偏偏你是我的期许"},
+    {"value": "aa-mingmei", "label": "Aa祝你我明媚向春天"},
+)
+FONT_PATHS = {
+    DEFAULT_FONT_ID: BASE_DIR / "fonts" / "Aa偏偏你是我的期许.ttf",
+    "aa-mingmei": BASE_DIR / "fonts" / "Aa祝你我明媚向春天.ttf",
+}
+DEFAULT_FONT = FONT_PATHS[DEFAULT_FONT_ID]
 WEB_CONFIG_PATH = BASE_DIR / "config.yaml"
 SECRET_KEY_FILE = BASE_DIR / ".flask_secret_key"
 
@@ -46,6 +55,7 @@ SESSION_FIELD_LIMITS = {
     "recorder": 64,
     "attendees": 256,
     "paper_type": 64,
+    "font_id": 64,
 }
 
 
@@ -139,6 +149,14 @@ def _copy_layout_with_absolute_bg(layout):
     copied = dict(layout)
     copied["bg_file"] = str((BASE_DIR / layout["bg_file"]).resolve())
     return copied
+
+
+def _normalize_font_id(font_id):
+    if font_id is None or (isinstance(font_id, str) and not font_id.strip()):
+        return DEFAULT_FONT_ID
+    if not isinstance(font_id, str) or font_id.strip() not in FONT_PATHS:
+        raise ValueError("所选字体不可用，请重新选择。")
+    return font_id.strip()
 
 
 def _load_web_config():
@@ -280,6 +298,11 @@ def _render_index(images=None, form_data=None, error=None, pdf_url=None, zip_url
     if not form_data.get("paper_type"):
         form_data["paper_type"] = default_paper_type
 
+    try:
+        form_data["font_id"] = _normalize_font_id(form_data.get("font_id"))
+    except ValueError:
+        form_data["font_id"] = DEFAULT_FONT_ID
+
     if config_error:
         error = f"{error}（另：{config_error}）" if error else config_error
 
@@ -300,6 +323,8 @@ def _render_index(images=None, form_data=None, error=None, pdf_url=None, zip_url
         default_paper_type=default_paper_type,
         paper_preview_map=paper_preview_map,
         default_paper_previews=default_paper_previews,
+        font_options=FONT_OPTIONS,
+        default_font_id=DEFAULT_FONT_ID,
         pdf_url=pdf_url,
         zip_url=zip_url,
         max_content_chars=MAX_CONTENT_CHARS,
@@ -394,10 +419,12 @@ def _sanitize_form_data_for_session(form_data):
     return sanitized
 
 
-def generate_images(meta, content, paper_type=None):
-    fonts = [str(DEFAULT_FONT)]
-    if not DEFAULT_FONT.exists():
-        raise RuntimeError(f"字体文件不存在: {DEFAULT_FONT}")
+def generate_images(meta, content, paper_type=None, font_id=None):
+    selected_font_id = _normalize_font_id(font_id)
+    font_path = FONT_PATHS[selected_font_id]
+    if not font_path.is_file():
+        raise RuntimeError(f"字体文件不存在: {font_path}")
+    fonts = [str(font_path)]
 
     config = _load_web_config()
     used_paper_type, config_front, config_back, _ = resolve_paper_layout(
@@ -505,6 +532,14 @@ def generate():
     if paper_type:
         form_data["paper_type"] = paper_type
 
+    try:
+        font_id = _normalize_font_id(request.form.get("font_id"))
+    except ValueError as exc:
+        message = str(exc)
+        _save_page_state(form_data=form_data, error=message, result_prefix=None)
+        return _generation_response(False, message)
+    form_data["font_id"] = font_id
+
     if not content:
         message = "会议正文不能为空。"
         _save_page_state(form_data=form_data, error=message, result_prefix=None)
@@ -538,6 +573,7 @@ def generate():
             meta,
             content,
             paper_type=paper_type,
+            font_id=font_id,
         )
         form_data["paper_type"] = used_paper_type
     except ValueError as exc:

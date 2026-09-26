@@ -228,7 +228,7 @@ class TemplateEditorTests(unittest.TestCase):
             bg = self.root / (side + ".png")
             bg.write_bytes(assets[side + ".png"])
             preset[side]["bg_file"] = str(bg)
-        writer = HandWriter([str(ROOT / "fonts/font0.ttf")], preset["front"], preset["back"], rng=random.Random(42))
+        writer = HandWriter([str(ROOT / "fonts/Aa偏偏你是我的期许.ttf")], preset["front"], preset["back"], rng=random.Random(42))
         writer.write_text("正文分页测试，核对边距和字号。" * 70)
         pages = writer.pages + [writer.current_image]
         self.assertGreater(len(pages), 2)
@@ -320,7 +320,7 @@ class TemplateEditorTests(unittest.TestCase):
         front = preset["front"]
         self.assertEqual(front["line_spacing"], 400 / 6)
         self.assertEqual(front["body_grid"]["region"], self.data["sides"]["front"]["body"])
-        writer = HandWriter([str(ROOT / "fonts/font0.ttf")], front, preset["back"], rng=random.Random(42))
+        writer = HandWriter([str(ROOT / "fonts/Aa偏偏你是我的期许.ttf")], front, preset["back"], rng=random.Random(42))
         self.assertEqual(writer.cursor_y, 250 + 400 / 6 - 3)
         for row in range(1, 6):
             writer._advance_line()
@@ -332,13 +332,13 @@ class TemplateEditorTests(unittest.TestCase):
         self.assertEqual(len(writer.pages), 1)
         self.assertEqual(writer.grid_row, 0)
         self.assertEqual(writer.cursor_y, 250 + 400 / 6 - 3)
-        _, errors = validate_config({"fonts": [str(ROOT / "fonts/font0.ttf")]}, front, preset["back"], "grid")
+        _, errors = validate_config({"fonts": [str(ROOT / "fonts/Aa偏偏你是我的期许.ttf")]}, front, preset["back"], "grid")
         self.assertEqual(errors, [])
 
     def test_grid_bottom_alignment_and_cell_bounds(self):
         for alignment in ("bottom", "top"):
             preset = self.grid_layout(alignment=alignment)
-            writer = HandWriter([str(ROOT / "fonts/font0.ttf")], preset["front"], preset["back"], rng=random.Random(42))
+            writer = HandWriter([str(ROOT / "fonts/Aa偏偏你是我的期许.ttf")], preset["front"], preset["back"], rng=random.Random(42))
             writer.write_text("\n".join(["文字、句号。"] * 6), single_page=True)
             self.assertEqual(writer.pages, [])
             self.assertEqual(writer.grid_row, 5)
@@ -363,7 +363,7 @@ class TemplateEditorTests(unittest.TestCase):
         legacy = copy.deepcopy(grid)
         legacy.pop("body_grid")
         legacy["line_spacing"] = 40
-        writers = [HandWriter([str(ROOT / "fonts/font0.ttf")], layout, layout, rng=random.Random(42)) for layout in (legacy, grid)]
+        writers = [HandWriter([str(ROOT / "fonts/Aa偏偏你是我的期许.ttf")], layout, layout, rng=random.Random(42)) for layout in (legacy, grid)]
         for writer in writers:
             writer.write_meta({"chairperson": "文、字。"})
         self.assertEqual(writers[0].current_image.tobytes(), writers[1].current_image.tobytes())
@@ -371,7 +371,7 @@ class TemplateEditorTests(unittest.TestCase):
     def test_grid_single_page_equals_formal_first_page(self):
         for alignment in ("top", "bottom"):
             preset = self.grid_layout(alignment=alignment)
-            writers = [HandWriter([str(ROOT / "fonts/font0.ttf")], preset["front"], preset["back"], rng=random.Random(42)) for _ in range(2)]
+            writers = [HandWriter([str(ROOT / "fonts/Aa偏偏你是我的期许.ttf")], preset["front"], preset["back"], rng=random.Random(42)) for _ in range(2)]
             content = "检查格线、换行与标点。" * 70
             writers[0].write_text(content)
             writers[1].write_text(content, single_page=True)
@@ -384,7 +384,7 @@ class TemplateEditorTests(unittest.TestCase):
         front, back = preset["front"], preset["back"]
         back["body_grid"]["rows"] = 3
         back["body_grid"]["alignment"] = "top"
-        writer = HandWriter([str(ROOT / "fonts/font0.ttf")], front, back, rng=random.Random(42))
+        writer = HandWriter([str(ROOT / "fonts/Aa偏偏你是我的期许.ttf")], front, back, rng=random.Random(42))
         writer.write_text("第一面。\n第二面。\n第二行。\n第三行。\n第三面。")
         self.assertEqual(len(writer.pages), 2)
         self.assertEqual(writer.grid_row, 0)
@@ -445,8 +445,8 @@ class TemplateEditorTests(unittest.TestCase):
             for seed in (1, 42, 100):
                 with self.subTest(size=size, seed=seed):
                     layout["font_size"] = size
-                    writer = HandWriter([str(ROOT / "fonts/font0.ttf")], layout, layout, rng=random.Random(seed))
-                    font = ImageFont.truetype(str(ROOT / "fonts/font0.ttf"), size)
+                    writer = HandWriter([str(ROOT / "fonts/Aa偏偏你是我的期许.ttf")], layout, layout, rng=random.Random(seed))
+                    font = ImageFont.truetype(str(ROOT / "fonts/Aa偏偏你是我的期许.ttf"), size)
 
                     def ink(char):
                         glyph, _ = writer.draw_char_image(char, font)
@@ -476,7 +476,7 @@ class TemplateEditorTests(unittest.TestCase):
         for text in ("文、字。检查“引号”、逗号，和破折号——的位置。" * 60,
                      "张三、李四。\n" * 40):
             with self.subTest(text=text[:20]):
-                writers = [HandWriter([str(ROOT / "fonts/font0.ttf")], layout, layout, rng=random.Random(42)) for _ in range(2)]
+                writers = [HandWriter([str(ROOT / "fonts/Aa偏偏你是我的期许.ttf")], layout, layout, rng=random.Random(42)) for _ in range(2)]
                 for writer in writers:
                     writer.write_meta({"chairperson": "张三"})
                 writers[0].write_text(text)
@@ -501,7 +501,7 @@ class TemplateEditorTests(unittest.TestCase):
         _, preset, assets = parse_template(self.data)
         bg = self.root / "front.png"; bg.write_bytes(assets["front.png"])
         front = preset["front"]; front["bg_file"] = str(bg)
-        writer = HandWriter([str(ROOT / "fonts/font0.ttf")], front, front, rng=random.Random(42))
+        writer = HandWriter([str(ROOT / "fonts/Aa偏偏你是我的期许.ttf")], front, front, rng=random.Random(42))
         writer.write_meta({"chairperson": "张三"})
         ink = ImageChops.difference(writer.current_image, Image.new("RGB", (500, 700), "white")).getbbox()
         self.assertIsNotNone(ink)
@@ -510,7 +510,7 @@ class TemplateEditorTests(unittest.TestCase):
         self.assertEqual(writer.base_size, 24); self.assertEqual(writer.line_height, 40)
         self.assertEqual(writer.bottom_limit, 626)
         front["meta_position"] = {}
-        _, errors = validate_config({"fonts": [str(ROOT / "fonts/font0.ttf")]}, front, front, "test")
+        _, errors = validate_config({"fonts": [str(ROOT / "fonts/Aa偏偏你是我的期许.ttf")]}, front, front, "test")
         self.assertEqual(errors, [])
 
 

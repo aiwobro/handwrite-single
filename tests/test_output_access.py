@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from app import app, generate_images, MAX_GENERATION_REQUEST_BYTES
+from app import app, generate_images, FONT_PATHS, MAX_GENERATION_REQUEST_BYTES
 from handwrite import HandWriter
 from PIL import Image
 
@@ -107,14 +107,33 @@ class OutputAccessTests(unittest.TestCase):
             writer.return_value.save_all.assert_called_once_with(prefix, "jpg", output_dir=self.output)
             writer.return_value.save_pdf.assert_called_once_with(prefix, output_dir=self.output)
 
+    def test_web_export_uses_selected_font(self):
+        with patch("app.HandWriter") as writer:
+            writer.return_value.save_pdf.return_value = None
+            generate_images({}, "测试", "default", font_id="aa-mingmei")
+            self.assertEqual(writer.call_args.args[0], [str(FONT_PATHS["aa-mingmei"])])
+
+    def test_invalid_font_is_rejected_before_generation(self):
+        with patch("app.generate_images") as render:
+            response = self.client.post(
+                "/generate",
+                data={"content": "正文", "paper_type": "default", "font_id": "../../upload.ttf"},
+                headers={"X-Requested-With": "XMLHttpRequest"},
+            )
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("所选字体不可用", response.get_json()["message"])
+        render.assert_not_called()
+
     def test_real_web_generation_and_session_download(self):
         response = self.client.post(
-            "/generate", data={"content": "正文", "paper_type": "default"},
+            "/generate",
+            data={"content": "正文", "paper_type": "default", "font_id": "aa-mingmei"},
             headers={"X-Requested-With": "XMLHttpRequest"},
         )
         self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
         with self.client.session_transaction() as state:
             prefix = state["last_result_prefix"]
+            self.assertEqual(state["last_form_data"]["font_id"], "aa-mingmei")
         self.assertRegex(prefix, r"^web_[0-9a-f]{32}$")
         image_url = f"/output/{prefix}_page_1.jpg"
         pdf_url = f"/output/{prefix}.pdf"

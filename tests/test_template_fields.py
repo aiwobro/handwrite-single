@@ -134,7 +134,7 @@ class DynamicEditorTests(unittest.TestCase):
         path = self.root / 'front.png'
         path.write_bytes(assets['front.png'])
         layout = dict(preset['front'], bg_file=str(path))
-        writer = HandWriter([str(ROOT / 'fonts/font0.ttf')], layout, layout)
+        writer = HandWriter([str(ROOT / 'fonts/Aa偏偏你是我的期许.ttf')], layout, layout)
         before = writer.current_image.copy()
         writer.write_meta({'weather': '晴，25℃'})
         self.assertIsNotNone(ImageChops.difference(before, writer.current_image).getbbox())
