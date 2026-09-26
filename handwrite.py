@@ -103,6 +103,13 @@ def validate_body_grid(grid, width, height, font_size):
 
 
 class HandWriter:
+    # 旧模板的坐标按 2em 字形画布标定。将不同字体的代表性汉字下缘
+    # 统一放在画布 1.55em 处，既保留原默认字体的位置，也避免字体
+    # ascender/descender 指标差异导致整行上下漂移。
+    LEGACY_REFERENCE_GLYPHS = "国永中田"
+    LEGACY_REFERENCE_BOTTOM_RATIO = 1.55
+    LEGACY_PASTE_TOP_RATIO = 0.3
+
     def __init__(self, font_paths, config_front, config_back, debug_box=False, max_pages=None, rng=None):
         self.font_paths = font_paths
         self.config_front = config_front
@@ -123,12 +130,6 @@ class HandWriter:
         self.base_size = 0
         self.margin_right = 0
         self.margin_left = 0
-
-        # 句号逗号顿号分号：字形小且书写靠下，旋转后容易下垂，额外上移
-        self.bottom_punct = {'，', '。', '、', '；', '.'}
-
-        # 横线类符号：字高极小，按原公式会掉到行底，需要少提一些
-        self.horizontal_chars = {'—', '－', '-', '一'}
 
         # 字间距压缩系数（硬编码常量统一管理）
         self.KERNING_FACTOR = 0.76
@@ -268,6 +269,11 @@ class HandWriter:
                 f"字体加载失败（size={random_size}）。请检查字体文件是否存在、路径是否正确、文件是否损坏。"
             ) from e
 
+    def _legacy_baseline_y(self, font):
+        reference = font.getbbox(self.LEGACY_REFERENCE_GLYPHS, anchor='ls')
+        target_bottom = round(self.base_size * self.LEGACY_REFERENCE_BOTTOM_RATIO)
+        return target_bottom - reference[3]
+
     def draw_char_image(self, char, font):
         """生成单个字的带透明度旋转图片"""
         img_size = int(self.base_size * 2)
@@ -284,17 +290,14 @@ class HandWriter:
         if self.visual_coordinates:
             return self._draw_visual_char(char, font, ink_color)
 
-        # Pillow 旧版本没有 textbbox，回退到 textsize 保持兼容性
-        if hasattr(draw, "textbbox"):
-            text_bbox = draw.textbbox((0, 0), char, font=font)
-            text_width = text_bbox[2] - text_bbox[0]
-            text_height = text_bbox[3] - text_bbox[1]
-        else:
-            text_width, text_height = draw.textsize(char, font=font)
-        x = (img_size - text_width) // 2
-        y = (img_size - text_height) // 2
+        bounds = font.getbbox(char, anchor='ls')
+        text_width = bounds[2] - bounds[0]
+        x = (img_size - text_width) // 2 - bounds[0]
+        baseline_y = self._legacy_baseline_y(font)
 
-        draw.text((x, y), char, font=font, fill=ink_color)
+        # 使用字体基线绘制，而不是依赖默认锚点包含的 ascender 偏移。
+        # 标点、引号和横线由字体自身相对基线的位置决定，无需逐类硬编码上移。
+        draw.text((x, baseline_y), char, font=font, fill=ink_color, anchor='ls')
         angle = self.rng.uniform(-3, 3)
         img = img.rotate(angle, resample=Image.BICUBIC, expand=1)
         return img, text_width
@@ -345,23 +348,17 @@ class HandWriter:
             self.cursor_y = next_line_y
             self.cursor_x = self.margin_left + self.rng.randint(0, 10)
 
-    def _char_paste_y(self, char, base_y, glyph_image=None):
-        """计算字符纵向粘贴位置；元数据不传字形，不受正文格线影响。"""
+    def _char_paste_y(self, char, base_y, glyph_image=None, offset_y=None):
+        """计算字符纵向粘贴位置；旧模板字形已在共同基线上归一化。"""
         if self.body_grid and glyph_image is not None:
             if self.body_grid["alignment"] == "bottom":
                 return round(base_y - glyph_image.info["body_bottom_anchor"])
             return round(base_y)
         if self.visual_coordinates:
             return base_y
-        offset_y = self.rng.randint(-3, 3)
-        paste_y = base_y + offset_y - int(self.base_size * 0.3)
-
-        if char in self.horizontal_chars:
-            paste_y -= self.rng.randint(12, 15)
-        elif char in self.bottom_punct:
-            paste_y -= self.rng.randint(12, 18)
-
-        return paste_y
+        if offset_y is None:
+            offset_y = self.rng.randint(-3, 3)
+        return base_y + offset_y - int(self.base_size * self.LEGACY_PASTE_TOP_RATIO)
 
     def _tokenize_text(self, text):
         """
@@ -519,19 +516,11 @@ class HandWriter:
                         print(f"  字段 [{key}] 内容过长，已截断。")
                         break
 
-                    offset_y = self.rng.randint(-2, 2)
-
-                    if char in self.horizontal_chars:
-                        paste_y = local_y + offset_y - int(self.base_size * 0.3)
-                        paste_y -= self.rng.randint(12, 15)
-                    elif char in self.bottom_punct:
-                        paste_y = local_y + offset_y - int(self.base_size * 0.3)
-                        paste_y -= self.rng.randint(12, 18)
-                    else:
-                        paste_y = local_y + offset_y - int(self.base_size * 0.3)
-
-                    if self.visual_coordinates:
-                        paste_y = local_y
+                    paste_y = self._char_paste_y(
+                        char,
+                        local_y,
+                        offset_y=self.rng.randint(-2, 2),
+                    )
                     self.current_image.paste(char_img, (local_x, paste_y), char_img)
 
                     local_x += actual_width

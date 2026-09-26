@@ -435,37 +435,83 @@ class TemplateEditorTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     parse_template(data)
 
+    def test_legacy_fonts_use_common_reference_line(self):
+        class NoRotationRandom(random.Random):
+            def uniform(self, _start, _end):
+                return 0
+
+        bg = self.root / "legacy-baseline.png"
+        Image.new("RGB", (500, 700), "white").save(bg)
+        font_paths = (
+            ROOT / "fonts/Aa偏偏你是我的期许.ttf",
+            ROOT / "fonts/Aa祝你我明媚向春天.ttf",
+        )
+
+        for size in (24, 50, 110):
+            layout = {
+                "bg_file": str(bg), "start_y": 80, "line_spacing": size + 20,
+                "font_size": size, "left_margin": 20, "right_margin": 20,
+                "bottom_margin": 20,
+            }
+            target_bottom = round(size * HandWriter.LEGACY_REFERENCE_BOTTOM_RATIO)
+            for font_path in font_paths:
+                with self.subTest(size=size, font=font_path.name):
+                    writer = HandWriter([str(font_path)], layout, layout, rng=NoRotationRandom(42))
+                    for random_size in (size - 2, size, size + 2):
+                        font = ImageFont.truetype(str(font_path), random_size)
+                        reference = font.getbbox(HandWriter.LEGACY_REFERENCE_GLYPHS, anchor="ls")
+                        self.assertEqual(writer._legacy_baseline_y(font) + reference[3], target_bottom)
+
+                    font = ImageFont.truetype(str(font_path), size)
+                    glyph, _ = writer.draw_char_image("国", font)
+                    ink = glyph.getchannel("A").getbbox()
+                    bounds = font.getbbox("国", anchor="ls")
+                    self.assertEqual(ink[3], writer._legacy_baseline_y(font) + bounds[3])
+
+                    old_bounds = font.getbbox("国")
+                    old_bottom = ((size * 2 - (old_bounds[3] - old_bounds[1])) // 2
+                                  + old_bounds[3])
+                    if font_path.name == "Aa偏偏你是我的期许.ttf":
+                        self.assertLessEqual(abs(ink[3] - old_bottom), 1)
+                    else:
+                        self.assertGreaterEqual(old_bottom - ink[3], round(size * 0.2))
+
     def test_visual_punctuation_keeps_font_baseline(self):
         _, preset, assets = parse_template(self.data)
         bg = self.root / "front.png"
         bg.write_bytes(assets["front.png"])
         layout = preset["front"]
         layout["bg_file"] = str(bg)
-        for size in (24, 50, 110):
-            for seed in (1, 42, 100):
-                with self.subTest(size=size, seed=seed):
-                    layout["font_size"] = size
-                    writer = HandWriter([str(ROOT / "fonts/Aa偏偏你是我的期许.ttf")], layout, layout, rng=random.Random(seed))
-                    font = ImageFont.truetype(str(ROOT / "fonts/Aa偏偏你是我的期许.ttf"), size)
+        font_paths = (
+            ROOT / "fonts/Aa偏偏你是我的期许.ttf",
+            ROOT / "fonts/Aa祝你我明媚向春天.ttf",
+        )
+        for font_path in font_paths:
+            for size in (24, 50, 110):
+                for seed in (1, 42, 100):
+                    with self.subTest(font=font_path.name, size=size, seed=seed):
+                        layout["font_size"] = size
+                        writer = HandWriter([str(font_path)], layout, layout, rng=random.Random(seed))
+                        font = ImageFont.truetype(str(font_path), size)
 
-                    def ink(char):
-                        glyph, _ = writer.draw_char_image(char, font)
-                        self.assertEqual(glyph.height, size)
-                        return glyph.getchannel("A").point(lambda alpha: 255 if alpha >= 32 else 0).getbbox()
+                        def ink(char):
+                            glyph, _ = writer.draw_char_image(char, font)
+                            self.assertEqual(glyph.height, size)
+                            return glyph.getchannel("A").point(lambda alpha: 255 if alpha >= 32 else 0).getbbox()
 
-                    text = ink("文")
-                    for char in "、。，":
-                        punctuation = ink(char)
-                        self.assertGreater(punctuation[1], (text[1] + text[3]) / 2)
-                        self.assertLess(abs(punctuation[3] - text[3]), size * 0.2)
-                        self.assertLess(punctuation[3] - punctuation[1], (text[3] - text[1]) * 0.65)
-                    for char in "—一":
-                        horizontal = ink(char)
-                        self.assertGreater((horizontal[1] + horizontal[3]) / 2, text[1] + size * 0.15)
-                        self.assertLess((horizontal[1] + horizontal[3]) / 2, text[3] - size * 0.15)
-                    for char in "“”":
-                        quote = ink(char)
-                        self.assertLess((quote[1] + quote[3]) / 2, (text[1] + text[3]) / 2)
+                        text = ink("文")
+                        for char in "、。，":
+                            punctuation = ink(char)
+                            self.assertGreater(punctuation[1], (text[1] + text[3]) / 2)
+                            self.assertLess(abs(punctuation[3] - text[3]), size * 0.2)
+                            self.assertLess(punctuation[3] - punctuation[1], (text[3] - text[1]) * 0.65)
+                        for char in "—一":
+                            horizontal = ink(char)
+                            self.assertGreater((horizontal[1] + horizontal[3]) / 2, text[1] + size * 0.15)
+                            self.assertLess((horizontal[1] + horizontal[3]) / 2, text[3] - size * 0.15)
+                        for char in "“”":
+                            quote = ink(char)
+                            self.assertLess((quote[1] + quote[3]) / 2, (text[1] + text[3]) / 2)
 
     def test_single_page_matches_formal_first_page(self):
         _, preset, assets = parse_template(self.data)
