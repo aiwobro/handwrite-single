@@ -218,6 +218,11 @@ class HandWriter:
 
         self.visual_coordinates = config.get("coordinate_mode") == "visual"
         self.base_size = config["font_size"]
+        self.legacy_baseline_shift = 0
+        if not self.visual_coordinates:
+            reference_size = config.get("legacy_reference_font_size", self.base_size)
+            self.legacy_baseline_shift = (self._legacy_body_bottom(reference_size)
+                                          - self._legacy_body_bottom(self.base_size))
         self.line_height = config["line_spacing"]
         self.margin_left = config["left_margin"]
         self.margin_right = config["right_margin"]
@@ -268,6 +273,11 @@ class HandWriter:
             raise RuntimeError(
                 f"字体加载失败（size={random_size}）。请检查字体文件是否存在、路径是否正确、文件是否损坏。"
             ) from e
+
+    @classmethod
+    def _legacy_body_bottom(cls, size):
+        """原起笔模式代表字的正文下缘（相对本行起点）。"""
+        return round(size * cls.LEGACY_REFERENCE_BOTTOM_RATIO) - int(size * cls.LEGACY_PASTE_TOP_RATIO)
 
     def _legacy_baseline_y(self, font):
         reference = font.getbbox(self.LEGACY_REFERENCE_GLYPHS, anchor='ls')
@@ -411,7 +421,8 @@ class HandWriter:
             for glyph in token["glyphs"]:
                 char = glyph["char"]
                 image = glyph["img"]
-                paste_y = self._char_paste_y(char, self.cursor_y, image)
+                # 网页调字号时，旧模板的正文下缘仍对齐原字号参考线。
+                paste_y = self._char_paste_y(char, self.cursor_y, image) + self.legacy_baseline_shift
                 if self.body_grid:
                     grid = self.body_grid
                     region = grid["region"]
@@ -520,7 +531,7 @@ class HandWriter:
                         char,
                         local_y,
                         offset_y=self.rng.randint(-2, 2),
-                    )
+                    ) + self.legacy_baseline_shift
                     self.current_image.paste(char_img, (local_x, paste_y), char_img)
 
                     local_x += actual_width
@@ -546,7 +557,7 @@ class HandWriter:
                 for token in line_tokens:
                     for glyph in token["glyphs"]:
                         char = glyph["char"]
-                        paste_y = self._char_paste_y(char, local_y)
+                        paste_y = self._char_paste_y(char, local_y) + self.legacy_baseline_shift
                         self.current_image.paste(glyph["img"], (x, paste_y), glyph["img"])
                         x += glyph["advance"]
 

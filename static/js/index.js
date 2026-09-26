@@ -13,6 +13,8 @@
   const loadingElapsed = document.getElementById("loadingElapsed");
 
   const paperTemplateInputs = Array.from(document.querySelectorAll("input[name='paper_type']"));
+  const fontSizeInput = document.getElementById("fontSizeInput");
+  const fontSizeHelp = document.getElementById("fontSizeHelp");
   const paperPreviewPanel = document.getElementById("paperPreviewPanel");
   const paperPreviewGrid = document.getElementById("paperPreviewGrid");
   const paperPreviewEmpty = document.getElementById("paperPreviewEmpty");
@@ -252,6 +254,7 @@
       }
       fields[0].value = value;
     });
+    return typeof draft.font_size === "string";
   }
 
   function getSelectedPaperInput() {
@@ -264,6 +267,18 @@
       return paperTemplateInputs[0];
     }
     return null;
+  }
+
+  function syncFontSize(reset = false) {
+    const selected = getSelectedPaperInput();
+    if (!selected || !fontSizeInput) return;
+    const {fontSizeDefault, fontSizeMin, fontSizeMax} = selected.dataset;
+    fontSizeInput.min = fontSizeMin;
+    fontSizeInput.max = fontSizeMax;
+    if (reset || !fontSizeInput.value) fontSizeInput.value = fontSizeDefault;
+    if (fontSizeHelp) {
+      fontSizeHelp.textContent = `当前模板默认 ${fontSizeDefault} 像素，可设置 ${fontSizeMin}～${fontSizeMax} 像素。仅调整文字大小，不改变行距；切换模板会恢复该模板默认字号。`;
+    }
   }
 
   function getPaperPreviewItems() {
@@ -676,7 +691,9 @@
   }
 
   if (generateForm) {
-    restoreDraft();
+    const originalPaper = getSelectedPaperInput();
+    const hasSavedFontSize = restoreDraft();
+    syncFontSize(!hasSavedFontSize && originalPaper !== getSelectedPaperInput());
     syncTemplateFields();
 
     generateForm.addEventListener("input", () => {
@@ -741,7 +758,7 @@
   }
 
   paperTemplateInputs.forEach((input) => {
-    input.addEventListener("change", () => { syncTemplateFields(); renderPaperPreview(); });
+    input.addEventListener("change", () => { syncFontSize(true); syncTemplateFields(); renderPaperPreview(); });
   });
 
   if (contentInput) {

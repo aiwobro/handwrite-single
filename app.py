@@ -12,6 +12,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from handwrite import (
     DEFAULT_PAPER_TYPE,
+    DEFAULT_PAPER_PRESETS,
     HandWriter,
     build_paper_presets,
     get_available_paper_types,
@@ -56,6 +57,7 @@ SESSION_FIELD_LIMITS = {
     "attendees": 256,
     "paper_type": 64,
     "font_id": 64,
+    "font_size": 4,
 }
 
 
@@ -166,6 +168,42 @@ def _load_web_config():
     return {}
 
 
+def _web_font_size_limits(front, back):
+    """网页字号在模板默认值附近微调，并遵守每面的行距或格线高度。"""
+    layouts = (front, back)
+    default = front["font_size"]
+    min_delta = max(max(8, (layout["font_size"] * 80 + 99) // 100) - layout["font_size"]
+                    for layout in layouts)
+
+    def max_for_layout(layout):
+        size = layout["font_size"]
+        grid = layout.get("body_grid")
+        if grid:
+            gap = grid["bottom_gap"] if grid["alignment"] == "bottom" else 0
+            row_limit = grid["region"]["height"] // grid["rows"] - gap - 2
+        else:
+            row_limit = int(layout["line_spacing"]) - 2
+        # 字形大小有 ±2px 随机变化；大字号模板保留原值但不允许继续放大。
+        return min(size * 115 // 100, row_limit, max(160, size))
+
+    max_delta = max(0, min(max_for_layout(layout) - layout["font_size"] for layout in layouts))
+    return {"default": default, "min": default + min_delta, "max": default + max_delta}
+
+
+def _normalize_web_font_size(value, front, back):
+    limits = _web_font_size_limits(front, back)
+    if value is None:  # 兼容没有字号字段的旧客户端
+        return limits["default"]
+    if type(value) is int:
+        value = str(value)
+    if not isinstance(value, str) or re.fullmatch(r"[0-9]{1,4}", value) is None:
+        raise ValueError(f"字号必须是 {limits['min']} 至 {limits['max']} 之间的整数像素。")
+    size = int(value)
+    if not limits["min"] <= size <= limits["max"]:
+        raise ValueError(f"字号必须是 {limits['min']} 至 {limits['max']} 之间的整数像素。")
+    return size
+
+
 def _get_paper_options(config):
     presets = build_paper_presets(config)
     paper_types = get_available_paper_types(presets)
@@ -201,9 +239,11 @@ def _build_paper_select_options(paper_types, presets, preview_items):
         else:
             summary = f"{side_count} 面模板"
 
+        preset = presets[paper_type]
         options.append({
             "value": paper_type,
-            "label": _paper_display_name(paper_type, presets.get(paper_type, {})),
+            "label": _paper_display_name(paper_type, preset),
+            "font_size": _web_font_size_limits(preset["front"], preset["back"]),
             "preview_url": previews[0]["url"] if previews else "",
             "summary": summary,
         })
@@ -265,7 +305,7 @@ def _render_index(images=None, form_data=None, error=None, pdf_url=None, zip_url
     has_saved_form = bool(form_data)
     paper_types = [DEFAULT_PAPER_TYPE]
     default_paper_type = DEFAULT_PAPER_TYPE
-    presets = {DEFAULT_PAPER_TYPE: {}}
+    presets = DEFAULT_PAPER_PRESETS
     paper_preview_map = {}
     default_paper_previews = []
     config_error = None
@@ -308,6 +348,10 @@ def _render_index(images=None, form_data=None, error=None, pdf_url=None, zip_url
 
     paper_options = _build_paper_select_options(paper_types, presets, paper_preview_map)
     paper_display_names = {item["value"]: item["label"] for item in paper_options}
+    selected_font_size = next((item["font_size"] for item in paper_options
+                               if item["value"] == form_data["paper_type"]),
+                              _web_font_size_limits(presets[default_paper_type]["front"],
+                                                    presets[default_paper_type]["back"]))
 
     return render_template(
         "index.html",
@@ -325,6 +369,7 @@ def _render_index(images=None, form_data=None, error=None, pdf_url=None, zip_url
         default_paper_previews=default_paper_previews,
         font_options=FONT_OPTIONS,
         default_font_id=DEFAULT_FONT_ID,
+        selected_font_size=selected_font_size,
         pdf_url=pdf_url,
         zip_url=zip_url,
         max_content_chars=MAX_CONTENT_CHARS,
@@ -419,7 +464,7 @@ def _sanitize_form_data_for_session(form_data):
     return sanitized
 
 
-def generate_images(meta, content, paper_type=None, font_id=None):
+def generate_images(meta, content, paper_type=None, font_id=None, font_size=None):
     selected_font_id = _normalize_font_id(font_id)
     font_path = FONT_PATHS[selected_font_id]
     if not font_path.is_file():
@@ -431,6 +476,14 @@ def generate_images(meta, content, paper_type=None, font_id=None):
         config,
         paper_type_override=paper_type,
     )
+    selected_size = _normalize_web_font_size(font_size, config_front, config_back)
+    delta = selected_size - config_front["font_size"]
+    for layout in (config_front, config_back):
+        original_size = layout["font_size"]
+        layout["font_size"] += delta
+        if delta and layout.get("coordinate_mode") != "visual":
+            # 原起笔模板的正文与元数据均沿用原字号的共同下缘参考线。
+            layout["legacy_reference_font_size"] = original_size
 
     output_prefix = f"web_{uuid.uuid4().hex}"
 
@@ -555,7 +608,8 @@ def generate():
 
     try:
         config = _load_web_config()
-        selected, _, _, presets = resolve_paper_layout(config, paper_type_override=paper_type)
+        selected, front, back, presets = resolve_paper_layout(config, paper_type_override=paper_type)
+        font_size = _normalize_web_font_size(request.form.get("font_size"), front, back)
         # 仅接收当前模板声明的字段；兼容旧客户端的固定字段和日期。
         keys = {field['id'] for field in fields_for_preset(presets[selected])}
         legacy_form = {key: request.form[key] for key in keys if key in request.form}
@@ -574,6 +628,7 @@ def generate():
             content,
             paper_type=paper_type,
             font_id=font_id,
+            font_size=font_size,
         )
         form_data["paper_type"] = used_paper_type
     except ValueError as exc:

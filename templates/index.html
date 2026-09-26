@@ -74,6 +74,11 @@
                   name="paper_type"
                   value="{{ option.value }}"
                   data-display-name="{{ option.label }}"
+                  {% if selected_font_size is defined %}
+                  data-font-size-default="{{ option.font_size.default }}"
+                  data-font-size-min="{{ option.font_size.min }}"
+                  data-font-size-max="{{ option.font_size.max }}"
+                  {% endif %}
                   {% if form_data.get('paper_type', default_paper_type) == option.value %}checked{% endif %}
                 >
                 <span class="template-preview" aria-hidden="true">
@@ -112,6 +117,13 @@
               </select>
               <small class="field-help" id="fontHelp">选择字体后，每次生成仍会保留轻微的字号、旋转和字距变化。</small>
             </label>
+            {% if selected_font_size is defined %}
+            <label class="field">
+              <span>字号（像素）</span>
+              <input type="number" name="font_size" id="fontSizeInput" min="{{ selected_font_size.min }}" max="{{ selected_font_size.max }}" step="1" required value="{{ form_data.get('font_size', selected_font_size.default) }}" aria-describedby="fontSizeHelp">
+              <small class="field-help" id="fontSizeHelp">当前模板默认 {{ selected_font_size.default }} 像素，可设置 {{ selected_font_size.min }}～{{ selected_font_size.max }} 像素。仅调整文字大小，不改变行距；切换模板会恢复该模板默认字号。</small>
+            </label>
+            {% endif %}
           </section>
 
           <section class="form-block content-block" aria-labelledby="contentTitle">
