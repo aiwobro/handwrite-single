@@ -279,6 +279,31 @@ class HandWriter:
         """原起笔模式代表字的正文下缘（相对本行起点）。"""
         return round(size * cls.LEGACY_REFERENCE_BOTTOM_RATIO) - int(size * cls.LEGACY_PASTE_TOP_RATIO)
 
+    def _legacy_date_horizontal_shift(self, text, box_width):
+        """缩小字号时让年月日的墨迹中心仍落在原字号的中心位置。"""
+        reference_size = self.config_front.get("legacy_reference_font_size")
+        if (self.visual_coordinates or not reference_size or self.base_size >= reference_size
+                or not text.isascii() or not text.isdecimal() or len(text) > 4):
+            return 0
+
+        def ink_bounds(size):
+            font = ImageFont.truetype(self.font_paths[0], size)
+            left, right, advance = float("inf"), 0, 0
+            for char in text:
+                bounds = font.getbbox(char, anchor='ls')
+                width = bounds[2] - bounds[0]
+                ink_left = advance + (2 * size - width) // 2
+                left = min(left, ink_left)
+                right = max(right, ink_left + width)
+                advance += int(width * self.KERNING_FACTOR)
+            return left, right, advance
+
+        old_left, old_right, _ = ink_bounds(reference_size)
+        new_left, new_right, new_advance = ink_bounds(self.base_size)
+        shift = max(0, round((old_left + old_right - new_left - new_right) / 2))
+        # 不让额外右移导致字段溢出或提前换行。
+        return min(shift, max(0, box_width - max(new_right, new_advance)))
+
     def _legacy_baseline_y(self, font):
         reference = font.getbbox(self.LEGACY_REFERENCE_GLYPHS, anchor='ls')
         target_bottom = round(self.base_size * self.LEGACY_REFERENCE_BOTTOM_RATIO)
@@ -507,6 +532,8 @@ class HandWriter:
             box_bottom = cfg["y"] + cfg["height"]
 
             if key in simple_fields:
+                if key in ("year", "month", "day"):
+                    local_x += self._legacy_date_horizontal_shift(text, cfg["width"])
                 for char in text:
                     if char == '\n':
                         local_x = cfg["x"]

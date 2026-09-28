@@ -151,6 +151,38 @@ class WebFontSizeTests(unittest.TestCase):
                     with self.subTest(font=font, field=key):
                         self.assertLessEqual(max(bottoms) - min(bottoms), 3)
 
+    def test_legacy_dates_keep_original_ink_center_when_smaller(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bg = Path(tmp) / "white.png"
+            blank = Image.new("RGB", (500, 700), "white")
+            blank.save(bg)
+            for font in ("Aa偏偏你是我的期许.ttf", "Aa祝你我明媚向春天.ttf"):
+                font_path = str(Path(__file__).resolve().parents[1] / "fonts" / font)
+                for key, text, box_width in (("year", "2026", 140), ("month", "9", 80), ("day", "26", 80)):
+                    centers, bottoms = [], []
+                    for size in (50, 40):
+                        with self.subTest(font=font, field=key, size=size):
+                            layout = {"bg_file": str(bg), "start_y": 140, "line_spacing": 71,
+                                      "font_size": size, "left_margin": 20, "right_margin": 20,
+                                      "bottom_margin": 20, "meta_position": {
+                                          key: {"x": 20, "y": 10, "width": box_width, "height": 100}}}
+                            if size == 40:
+                                layout["legacy_reference_font_size"] = 50
+                            writer = HandWriter([font_path], layout, layout, rng=NoJitterRandom(42))
+                            writer.write_meta({key: text})
+                            bounds = ImageChops.difference(writer.current_image, blank).getbbox()
+                            centers.append((bounds[0] + bounds[2]) / 2)
+                            bottoms.append(bounds[3])
+                    with self.subTest(font=font, field=key):
+                        self.assertLessEqual(abs(centers[0] - centers[1]), 3)
+                        self.assertLessEqual(abs(bottoms[0] - bottoms[1]), 3)
+
+                layout["meta_position"] = {"month": {"x": 20, "y": 10, "width": 55, "height": 100}}
+                small = HandWriter([font_path], layout, layout, rng=NoJitterRandom(42))
+                # 宽度不足时最多移到字段右边缘，不改变原有自动换行规则。
+                self.assertLessEqual(small._legacy_date_horizontal_shift("9", 55), 5)
+                self.assertEqual(small._legacy_date_horizontal_shift("9\n9", 55), 0)
+
     def test_grid_size_uses_existing_bottom_alignment(self):
         with tempfile.TemporaryDirectory() as tmp, patch("app.OUTPUT_DIR", Path(tmp)), \
                 patch("app.HandWriter") as writer:
